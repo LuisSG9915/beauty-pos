@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import { Truck } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -17,6 +16,7 @@ import { hasPermission, requireAccessPermission } from "@/lib/auth/authorization
 import { formatCurrency, formatDate } from "@/lib/format";
 import { buildAdminHref, firstParam } from "@/lib/url-context";
 import { COMPRA_ESTADO_INFO } from "@/modules/compras";
+import { cargarPantallaCompras } from "@/modules/compras/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -50,94 +50,7 @@ export default async function ComprasPage({ searchParams }: { searchParams: Sear
     : undefined;
 
   const db = getDatabase();
-  const filtroEstado = estadoValido ? sql` and c.estado = ${estadoValido}` : sql``;
-
-  type CompraRowJson = {
-    id: string;
-    estado: string;
-    fechaCompra: string | null;
-    createdAt: string;
-    folio: string | null;
-    proveedorTexto: string | null;
-    proveedorNombre: string | null;
-    totalTicket: string | null;
-    totalCalculado: string;
-    recibidaPor: string | null;
-    numLineas: number;
-  };
-  type ComprasSqlRow = {
-    compras: CompraRowJson[];
-    conteos: Array<{ estado: string; total: number }>;
-  };
-
-  // Listado de compras (con conteo de líneas acotado a la página) + conteo
-  // por estado en UNA sola consulta SQL con CTEs materializados.
-  const { rows: sqlRows } = await db.execute<ComprasSqlRow>(sql`
-    with compras_pagina as materialized (
-      select
-        c.id,
-        c.estado,
-        c.fecha_compra::text as "fechaCompra",
-        to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "createdAt",
-        c.folio,
-        c.proveedor_texto as "proveedorTexto",
-        pr.nombre as "proveedorNombre",
-        c.total_ticket::text as "totalTicket",
-        c.total_calculado::text as "totalCalculado",
-        u.nombre as "recibidaPor",
-        row_number() over (
-          order by case when c.estado = 'con_observacion' then 0 else 1 end desc, c.created_at desc
-        ) as rn
-      from compras c
-      left join proveedores pr on pr.id = c.proveedor_id
-      left join usuarios u on u.id = c.recibida_por
-      where c.organizacion_id = ${organization.id}
-        and c.sucursal_id = ${branch.id}
-        and c.activo = true${filtroEstado}
-      order by case when c.estado = 'con_observacion' then 0 else 1 end desc, c.created_at desc
-      limit 100
-    ),
-    lineas_por_compra as materialized (
-      select d.compra_id, count(*)::int as num_lineas
-      from compras_pagina cp
-      join detalle_compras d on d.compra_id = cp.id and d.activo = true
-      group by d.compra_id
-    )
-    select
-      coalesce((
-        select jsonb_agg(
-          jsonb_build_object(
-            'id', cp.id,
-            'estado', cp.estado,
-            'fechaCompra', cp."fechaCompra",
-            'createdAt', cp."createdAt",
-            'folio', cp.folio,
-            'proveedorTexto', cp."proveedorTexto",
-            'proveedorNombre', cp."proveedorNombre",
-            'totalTicket', cp."totalTicket",
-            'totalCalculado', cp."totalCalculado",
-            'recibidaPor', cp."recibidaPor",
-            'numLineas', coalesce(lpc.num_lineas, 0)
-          )
-          order by cp.rn
-        )
-        from compras_pagina cp
-        left join lineas_por_compra lpc on lpc.compra_id = cp.id
-      ), '[]'::jsonb) as compras,
-      coalesce((
-        select jsonb_agg(jsonb_build_object('estado', estado, 'total', total))
-        from (
-          select c2.estado, count(*)::int as total
-          from compras c2
-          where c2.organizacion_id = ${organization.id}
-            and c2.sucursal_id = ${branch.id}
-            and c2.activo = true
-          group by c2.estado
-        ) t
-      ), '[]'::jsonb) as conteos
-  `);
-
-  const datos = sqlRows[0];
+  const datos = await cargarPantallaCompras(db, { organizacionId: organization.id, sucursalId: branch.id, estadoValido });
   const rows = (datos?.compras ?? []).map((r) => ({
     ...r,
     createdAt: new Date(r.createdAt),

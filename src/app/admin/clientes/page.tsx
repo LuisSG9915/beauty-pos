@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import { Download, Upload, UserPlus, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -9,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldLabel, Input, Select } from "@/components/ui/field";
 import { getDatabase } from "@/db/client";
 import { getAdminContext, type AdminSearchParams } from "@/lib/admin-context";
+import { cargarPantallaClientes } from "@/modules/clientes/queries";
 import { hasPermission, requireAccessPermission } from "@/lib/auth/authorization";
 import { firstParam } from "@/lib/url-context";
 import { leerViewportPreference } from "@/lib/viewport-preference";
@@ -46,143 +46,16 @@ export default async function ClientsPage({ searchParams }: { searchParams: Sear
   // viene presente. Antes eran 4 consultas repartidas en 2 rondas; cada
   // consulta paralela abre una conexión fría al pool (~60 ms handshake +
   // ~100 ms RT).
-  const filtroBusqueda = query
-    ? sql` and (c.nombre ilike ${`%${query}%`} or c.apellido_paterno ilike ${`%${query}%`}
-        or c.correo ilike ${`%${query}%`} or c.telefono ilike ${`%${query}%`})`
-    : sql``;
-  const ordenSql =
-    sortParam === "createdAt"
-      ? directionParam === "desc"
-        ? sql`c.created_at desc`
-        : sql`c.created_at asc`
-      : directionParam === "desc"
-        ? sql`c.nombre desc`
-        : sql`c.nombre asc`;
-
-  type ClienteListadoItem = {
-    id: string;
-    nombre: string;
-    apellidoPaterno: string | null;
-    apellidoMaterno: string | null;
-    telefono: string | null;
-    correo: string | null;
-    activo: boolean;
-    ultimaVisita: string | null;
-    totalGastado: string | null;
-    citasProximas: number;
-  };
-  type EditingClientJson = {
-    id: string;
-    organizacion_id: string;
-    nombre: string;
-    apellido_paterno: string | null;
-    apellido_materno: string | null;
-    telefono: string | null;
-    correo: string | null;
-    fecha_nacimiento: string | null;
-    notas_operativas: string | null;
-    rfc: string | null;
-    razon_social: string | null;
-    codigo_postal_fiscal: string | null;
-    regimen_fiscal: string | null;
-    uso_cfdi: string | null;
-    activo: boolean;
-    updated_at: string | null;
-  };
-  type ClientesRow = {
-    stats: { total: number; conTelefono: number; conCorreo: number; nuevosMes: number } | null;
-    totalFiltrado: number | null;
-    clientes: ClienteListadoItem[];
-    editingClient: EditingClientJson | null;
-  };
-
-  // Una sola ronda SQL: KPIs + página de clientes (con sus enriquecimientos
-  // acotados a los 25 de la página) + el cliente en edición cuando ?edit=
-  // viene presente. Los CTE `as materialized` fijan el orden de evaluación:
-  // las agregaciones de citas/ventas corren solo sobre los clientes de la
-  // página actual (antes el planner las evaluaba sobre todo el historial,
-  // con un full scan del índice parcial de citas: 63ms de planning y 2× RUs).
-  const result = await db.execute<ClientesRow>(sql`
-    with pagina_clientes as materialized (
-      select
-        c.id,
-        c.nombre,
-        c.apellido_paterno as "apellidoPaterno",
-        c.apellido_materno as "apellidoMaterno",
-        c.telefono,
-        c.correo,
-        c.activo,
-        row_number() over (order by ${ordenSql}) as rn
-      from clientes c
-      where c.organizacion_id = ${organizationId}${filtroBusqueda}
-      order by ${ordenSql}
-      limit ${PAGE_SIZE} offset ${(pagina - 1) * PAGE_SIZE}
-    ),
-    ci_agg as materialized (
-      select
-        ci.cliente_id,
-        to_char(
-          max(ci.fecha_hora) filter (
-            where ci.estado not in ('cancelada', 'no_asistio') and ci.fecha_hora < now()
-          ) at time zone 'UTC',
-          'YYYY-MM-DD"T"HH24:MI:SS"Z"'
-        ) as "ultimaVisita",
-        count(*) filter (
-          where ci.estado in ('pendiente', 'confirmada', 'en_proceso') and ci.fecha_hora >= now()
-        )::int as "citasProximas"
-      from pagina_clientes pc
-      join citas ci on ci.cliente_id = pc.id
-      where ci.organizacion_id = ${organizationId} and ci.activo
-      group by ci.cliente_id
-    ),
-    v_agg as materialized (
-      select
-        v.cliente_id,
-        sum(v.total + v.propina)::text as "totalGastado"
-      from pagina_clientes pc
-      join ventas v on v.organizacion_id = ${organizationId} and v.cliente_id = pc.id
-      where v.activo and v.estado = 'completada'
-      group by v.cliente_id
-    )
-    select
-      (select jsonb_build_object(
-          'total', count(*)::int,
-          'conTelefono', count(*) filter (where telefono is not null and telefono <> '')::int,
-          'conCorreo', count(*) filter (where correo is not null and correo <> '')::int,
-          'nuevosMes', count(*) filter (where created_at >= ${inicioMes})::int)
-        from clientes
-       where organizacion_id = ${organizationId}) as stats,
-      ${query
-        ? sql`(select count(*)::int from clientes c
-            where c.organizacion_id = ${organizationId}${filtroBusqueda}) as "totalFiltrado",`
-        : sql`null::int as "totalFiltrado",`}
-      coalesce((
-        select jsonb_agg(
-          jsonb_build_object(
-            'id', pc.id,
-            'nombre', pc.nombre,
-            'apellidoPaterno', pc."apellidoPaterno",
-            'apellidoMaterno', pc."apellidoMaterno",
-            'telefono', pc.telefono,
-            'correo', pc.correo,
-            'activo', pc.activo,
-            'ultimaVisita', ci_agg."ultimaVisita",
-            'totalGastado', v_agg."totalGastado",
-            'citasProximas', coalesce(ci_agg."citasProximas", 0)
-          )
-          order by pc.rn
-        )
-        from pagina_clientes pc
-        left join ci_agg on ci_agg.cliente_id = pc.id
-        left join v_agg on v_agg.cliente_id = pc.id
-      ), '[]'::jsonb) as clientes,
-      ${editId
-        ? sql`(select to_jsonb(c) from clientes c
-            where c.id = ${editId} and c.organizacion_id = ${organizationId}) as "editingClient"`
-        : sql`null as "editingClient"`}
-  `);
-
-  const data = result.rows[0];
+  const data = await cargarPantallaClientes(db, {
+    organizacionId: organizationId,
+    query,
+    sortParam,
+    directionParam,
+    pagina,
+    pageSize: PAGE_SIZE,
+    inicioMes,
+    editId,
+  });
   const kpi = data?.stats ?? { total: 0, conTelefono: 0, conCorreo: 0, nuevosMes: 0 };
   const totalFiltrado = Number(data?.totalFiltrado ?? kpi.total);
   const totalPaginas = Math.max(1, Math.ceil(totalFiltrado / PAGE_SIZE));

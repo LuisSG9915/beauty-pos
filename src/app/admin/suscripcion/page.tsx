@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import { Check, Minus } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -14,7 +13,7 @@ import { hasPermission, requireAccessPermission } from "@/lib/auth/authorization
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { buildAdminHref } from "@/lib/url-context";
 import { CAPACIDADES, planCatalogoPorClave, type CapacidadClave } from "@/modules/billing/capacidades";
-import { getPlanesActivos, getSuscripcionActualCache } from "@/modules/billing/queries";
+import { cargarUsoYPagosSuscripcion, getPlanesActivos, getSuscripcionActualCache } from "@/modules/billing/queries";
 import { diasRestantesTrial, estadoEfectivoSuscripcion, type EstadoEfectivo } from "@/modules/billing/rules";
 
 export const dynamic = "force-dynamic";
@@ -53,77 +52,14 @@ export default async function SuscripcionPage({ searchParams }: { searchParams: 
   const db = getDatabase();
   const ahora = new Date();
 
-  type PagoJson = {
-    id: string;
-    monto: string;
-    moneda: string;
-    proveedor: string;
-    periodoDesde: string | null;
-    periodoHasta: string | null;
-    estado: string;
-    createdAt: string;
-  };
-  type EventoJson = { id: string; tipo: string; createdAt: string };
-  type SuscripcionSqlRow = {
-    miembros_activos: number;
-    sucursales_activas: number;
-    invitaciones_pendientes: number;
-    pagos: PagoJson[];
-    eventos: EventoJson[];
-  };
-
   // Uso (miembros + invitaciones + sucursales) y los últimos pagos/eventos en
   // UNA sola consulta SQL (antes eran 5 consultas en 2 rondas secuenciales).
-  const [actual, planesCatalogo, datosResult] = await Promise.all([
+  const [actual, planesCatalogo, datos] = await Promise.all([
     getSuscripcionActualCache(organizationId),
     getPlanesActivos(),
-    db.execute<SuscripcionSqlRow>(sql`
-      select
-        (
-          select count(*)::int from miembros_organizaciones mo
-          where mo.organizacion_id = ${organizationId} and mo.estado = 'activo'
-        ) as miembros_activos,
-        (
-          select count(*)::int from sucursales s
-          where s.organizacion_id = ${organizationId} and s.activo = true
-        ) as sucursales_activas,
-        (
-          select count(*)::int from invitaciones_usuarios iu
-          where iu.organizacion_id = ${organizationId} and iu.estado = 'pendiente'
-        ) as invitaciones_pendientes,
-        coalesce((
-          select jsonb_agg(t) from (
-            select
-              p.id,
-              p.monto::text as monto,
-              p.moneda,
-              p.proveedor,
-              p.periodo_desde::text as "periodoDesde",
-              p.periodo_hasta::text as "periodoHasta",
-              p.estado,
-              to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "createdAt"
-            from pagos_suscripcion p
-            where p.organizacion_id = ${organizationId}
-            order by p.created_at desc
-            limit 10
-          ) t
-        ), '[]'::jsonb) as pagos,
-        coalesce((
-          select jsonb_agg(t) from (
-            select
-              e.id,
-              e.tipo,
-              to_char(e.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "createdAt"
-            from billing_eventos e
-            where e.organizacion_id = ${organizationId}
-            order by e.created_at desc
-            limit 10
-          ) t
-        ), '[]'::jsonb) as eventos
-    `),
+    cargarUsoYPagosSuscripcion(db, organizationId),
   ]);
 
-  const datos = datosResult.rows[0];
   const uso = { miembros: datos?.miembros_activos ?? 0 };
   const sucursalesActivas = datos?.sucursales_activas ?? 0;
   const invitacionesPendientes = datos?.invitaciones_pendientes ?? 0;

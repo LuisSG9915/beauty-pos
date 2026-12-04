@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 import type { ExtractTablesWithRelations } from "drizzle-orm";
 import type { NodePgDatabase, NodePgTransaction } from "drizzle-orm/node-postgres";
 
@@ -369,4 +369,78 @@ export async function validarLimiteSucursales(
     };
   }
   return { ok: true };
+}
+
+export type PagoJson = {
+  id: string;
+  monto: string;
+  moneda: string;
+  proveedor: string;
+  periodoDesde: string | null;
+  periodoHasta: string | null;
+  estado: string;
+  createdAt: string;
+};
+export type EventoJson = { id: string; tipo: string; createdAt: string };
+export type SuscripcionSqlRow = {
+  miembros_activos: number;
+  sucursales_activas: number;
+  invitaciones_pendientes: number;
+  pagos: PagoJson[];
+  eventos: EventoJson[];
+};
+
+/**
+ * Uso (miembros + invitaciones + sucursales) y los últimos pagos/eventos de
+ * facturación en UNA sola consulta SQL.
+ */
+export async function cargarUsoYPagosSuscripcion(
+  db: Pick<ReturnType<typeof getDatabase>, "execute">,
+  organizacionId: string,
+): Promise<SuscripcionSqlRow | undefined> {
+  const { rows } = await db.execute<SuscripcionSqlRow>(sql`
+      select
+        (
+          select count(*)::int from miembros_organizaciones mo
+          where mo.organizacion_id = ${organizacionId} and mo.estado = 'activo'
+        ) as miembros_activos,
+        (
+          select count(*)::int from sucursales s
+          where s.organizacion_id = ${organizacionId} and s.activo = true
+        ) as sucursales_activas,
+        (
+          select count(*)::int from invitaciones_usuarios iu
+          where iu.organizacion_id = ${organizacionId} and iu.estado = 'pendiente'
+        ) as invitaciones_pendientes,
+        coalesce((
+          select jsonb_agg(t) from (
+            select
+              p.id,
+              p.monto::text as monto,
+              p.moneda,
+              p.proveedor,
+              p.periodo_desde::text as "periodoDesde",
+              p.periodo_hasta::text as "periodoHasta",
+              p.estado,
+              to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "createdAt"
+            from pagos_suscripcion p
+            where p.organizacion_id = ${organizacionId}
+            order by p.created_at desc
+            limit 10
+          ) t
+        ), '[]'::jsonb) as pagos,
+        coalesce((
+          select jsonb_agg(t) from (
+            select
+              e.id,
+              e.tipo,
+              to_char(e.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "createdAt"
+            from billing_eventos e
+            where e.organizacion_id = ${organizacionId}
+            order by e.created_at desc
+            limit 10
+          ) t
+        ), '[]'::jsonb) as eventos
+  `);
+  return rows[0];
 }
