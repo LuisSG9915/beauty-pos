@@ -13,7 +13,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useOptimistic, useRef, useState, useTransition } from "react";
 
-import { updateCitaEstado } from "@/app/admin/agenda/actions";
+import { updateCitaEstado } from "@/app/admin/agenda/acciones/estado";
 import { CitaStatusBadge } from "@/app/admin/agenda/cita-side-panel";
 import { FichaForm } from "@/app/admin/clientes/ficha-form";
 import { iniciarVentaDeCita } from "@/app/admin/pos/acciones/venta";

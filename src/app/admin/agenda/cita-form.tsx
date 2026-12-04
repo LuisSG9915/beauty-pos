@@ -4,7 +4,8 @@ import { Check, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useActionState } from "react";
 
-import { saveCita, type CitaActionState } from "@/app/admin/agenda/actions";
+import { saveCita } from "@/app/admin/agenda/acciones/citas";
+import type { CitaActionState } from "@/app/admin/agenda/acciones/tipos";
 import type { AgendaBloqueo, AgendaCita, AgendaHorario } from "@/app/admin/agenda/agenda-types";
 import { MediaThumb } from "@/components/media-thumb";
 import { Button } from "@/components/ui/button";

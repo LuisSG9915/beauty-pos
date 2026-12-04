@@ -12,14 +12,10 @@ import {
   useTransition,
 } from "react";
 
-import {
-  cambiarDuracionCita,
-  moveCita,
-  rescheduleCita,
-  toggleCitaActiva,
-  updateCitaEstado,
-  type CitaMutationResult,
-} from "@/app/admin/agenda/actions";
+import { toggleCitaActiva } from "@/app/admin/agenda/acciones/citas";
+import { updateCitaEstado } from "@/app/admin/agenda/acciones/estado";
+import { cambiarDuracionCita, moveCita, rescheduleCita } from "@/app/admin/agenda/acciones/movimiento";
+import type { CitaMutationResult } from "@/app/admin/agenda/acciones/tipos";
 import { CheckoutSheet } from "@/app/admin/agenda/checkout-sheet";
 import { CitaForm } from "@/app/admin/agenda/cita-form";
 import { CitaSidePanel } from "@/app/admin/agenda/cita-side-panel";

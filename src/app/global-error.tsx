@@ -30,7 +30,7 @@ const GLOBAL_ERROR_STYLES = `
  * Error boundary raíz: reemplaza el layout entero, así que define su propio
  * documento. Los estilos globales no aplican aquí — estilos inline.
  */
-export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+export default function GlobalError({ error, retry }: { error: Error & { digest?: string }; retry: () => void }) {
   useEffect(() => {
     console.error(error);
     reportarErrorCliente({ error, digest: error.digest });
@@ -83,7 +83,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
             </button>
           ) : null}
           <button
-            onClick={() => reset()}
+            onClick={() => retry()}
             style={{
               backgroundColor: "var(--primary)",
               border: 0,

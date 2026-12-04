@@ -65,7 +65,7 @@ Ejemplo completo: gastos = `src/app/admin/gastos/` (UI) + `src/modules/gastos/` 
 | Cambiar un texto/vocabulario | `src/lib/glosario.ts` |
 | Qué puede hacer un rol | `src/lib/auth/permissions.ts`, `defaults.ts` |
 | Cobro / POS | `src/modules/pos/` (lógica), `src/app/admin/pos/acciones/` (server actions por caso de uso: `venta`, `lineas`, `cobro`, `promociones`, `cancelacion`, `paquetes`, `membresias`, `anticipos`; helpers compartidos en `comun.ts`, que NO es `"use server"`) |
-| Agenda y citas | `src/modules/agenda/`, `src/app/admin/agenda/` |
+| Agenda y citas | `src/modules/agenda/` (lógica), `src/app/admin/agenda/acciones/` (server actions: `citas`, `estado`, `movimiento`, `config`, `recursos`, `formulas`; `tipos.ts` solo tipos; `comun.ts` helpers sin `"use server"`) |
 | Planes y límites | `src/modules/billing/capacidades.ts` |
 | Reservas públicas | `src/app/reservar/`, `src/app/mi-cita/` |
 | Migración de BD | `pnpm db:generate` → `pnpm db:migrate` |

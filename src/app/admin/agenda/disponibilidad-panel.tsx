@@ -4,18 +4,9 @@ import { CalendarClock, Plus, Settings2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
-import {
-  saveBloqueoAgenda,
-  saveHorarioSucursal,
-  saveRecurso,
-  toggleBloqueoAgenda,
-  toggleHorarioSucursal,
-  toggleRecurso,
-  updateCapacidadSinAsignar,
-  updateRecordatoriosConfig,
-  updateReservasConfig,
-  type CitaMutationResult,
-} from "@/app/admin/agenda/actions";
+import { saveBloqueoAgenda, saveHorarioSucursal, toggleBloqueoAgenda, toggleHorarioSucursal, updateCapacidadSinAsignar, updateRecordatoriosConfig, updateReservasConfig } from "@/app/admin/agenda/acciones/config";
+import { saveRecurso, toggleRecurso } from "@/app/admin/agenda/acciones/recursos";
+import type { CitaMutationResult } from "@/app/admin/agenda/acciones/tipos";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel, Input, Select } from "@/components/ui/field";

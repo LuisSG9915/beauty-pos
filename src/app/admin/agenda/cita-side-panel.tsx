@@ -13,14 +13,10 @@ import {
 } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
 
-import {
-  getCitaHistorial,
-  obtenerUltimaFormulaClienteAction,
-  repetirUltimaFormulaEnCitaAction,
-  toggleRecursoCita,
-  toggleServicioCita,
-  type CitaHistorialEvento,
-} from "@/app/admin/agenda/actions";
+import { getCitaHistorial, toggleServicioCita } from "@/app/admin/agenda/acciones/citas";
+import { obtenerUltimaFormulaClienteAction, repetirUltimaFormulaEnCitaAction } from "@/app/admin/agenda/acciones/formulas";
+import { toggleRecursoCita } from "@/app/admin/agenda/acciones/recursos";
+import type { CitaHistorialEvento } from "@/app/admin/agenda/acciones/tipos";
 import type { ResumenFormulaRapida } from "@/modules/expedientes/formulas";
 import { cobrarAnticipo, devolverAnticipo, getCitaAnticipos, type CitaAnticipo } from "@/app/admin/pos/acciones/anticipos";
 import type { AgendaCita, AgendaRecurso } from "@/app/admin/agenda/agenda-types";

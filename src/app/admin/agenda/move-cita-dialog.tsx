@@ -13,7 +13,7 @@ import {
 import { Field, FieldLabel, Input, Select } from "@/components/ui/field";
 import { formatDate, formatTime } from "@/lib/format";
 
-import type { CitaMutationResult } from "./actions";
+import type { CitaMutationResult } from "@/app/admin/agenda/acciones/tipos";
 import type { AgendaCita, MoveMode } from "./agenda-types";
 import { dateTimeInputValue } from "./agenda-utils";
 
