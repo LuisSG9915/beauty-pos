@@ -8,7 +8,7 @@ import { ventas } from "@/db/schema/operations";
 import { buildAdminHref } from "@/lib/url-context";
 import { requireAuthenticatedUser } from "@/lib/auth/access";
 import { hasPermission, resolveAccessSafe, sucursalesActivasDelAcceso } from "@/lib/auth/authorization";
-import { cobrarVenta, type CobroActionState } from "@/app/admin/pos/actions";
+import { cobrarVenta, type CobroActionState } from "@/app/admin/pos/acciones/cobro";
 import { initialActionState } from "@/lib/action-state";
 
 const schema = z.object({

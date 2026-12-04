@@ -3,7 +3,7 @@
 import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 
-import { cobrarVenta, type CobroActionState } from "@/app/admin/pos/actions";
+import { cobrarVenta, type CobroActionState } from "@/app/admin/pos/acciones/cobro";
 import { Button } from "@/components/ui/button";
 import { ActionFeedback } from "@/components/ui/toast";
 import { initialActionState } from "@/lib/action-state";

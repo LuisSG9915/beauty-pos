@@ -16,7 +16,7 @@ import { useOptimistic, useRef, useState, useTransition } from "react";
 import { updateCitaEstado } from "@/app/admin/agenda/actions";
 import { CitaStatusBadge } from "@/app/admin/agenda/cita-side-panel";
 import { FichaForm } from "@/app/admin/clientes/ficha-form";
-import { iniciarVentaDeCita } from "@/app/admin/pos/actions";
+import { iniciarVentaDeCita } from "@/app/admin/pos/acciones/venta";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import {

@@ -23,7 +23,7 @@ import {
 import { CheckoutSheet } from "@/app/admin/agenda/checkout-sheet";
 import { CitaForm } from "@/app/admin/agenda/cita-form";
 import { CitaSidePanel } from "@/app/admin/agenda/cita-side-panel";
-import { iniciarVentaDeCita } from "@/app/admin/pos/actions";
+import { iniciarVentaDeCita } from "@/app/admin/pos/acciones/venta";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

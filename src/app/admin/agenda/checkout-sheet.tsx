@@ -3,7 +3,7 @@
 import { Loader2, ReceiptText } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { cargarTicket } from "@/app/admin/pos/actions";
+import { cargarTicket } from "@/app/admin/pos/acciones/venta";
 import { VentaTicket } from "@/app/admin/pos/venta-ticket";
 import { Button } from "@/components/ui/button";
 import {

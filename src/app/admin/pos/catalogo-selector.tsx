@@ -3,7 +3,9 @@
 import { Crown, Package, PackageCheck, Scissors, Search } from "lucide-react";
 import { useMemo, useState, useTransition } from "react";
 
-import { agregarMembresiaVenta, agregarPaqueteVenta, agregarProductoVenta, agregarServicioVenta } from "@/app/admin/pos/actions";
+import { agregarProductoVenta, agregarServicioVenta } from "@/app/admin/pos/acciones/lineas";
+import { agregarMembresiaVenta } from "@/app/admin/pos/acciones/membresias";
+import { agregarPaqueteVenta } from "@/app/admin/pos/acciones/paquetes";
 import { useToast } from "@/components/ui/toast";
 import { initialActionState, type ActionState } from "@/lib/action-state";
 import { categoryTone } from "@/lib/category-color";

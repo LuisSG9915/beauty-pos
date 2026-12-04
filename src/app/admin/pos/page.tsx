@@ -3,7 +3,7 @@ import { Receipt, WifiOff } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
-import { crearVentaDirecta } from "@/app/admin/pos/actions";
+import { crearVentaDirecta } from "@/app/admin/pos/acciones/venta";
 import { OfflineCatalogoCache } from "@/app/admin/pos/offline-cache";
 import { VentaDirectaSubmit } from "@/app/admin/pos/venta-directa-submit";
 import { VentaTicket } from "@/app/admin/pos/venta-ticket";

@@ -5,26 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useCallback, useEffect, useRef, useState, useTransition } from "react";
 
-import {
-  aplicarDescuento,
-  aplicarMembresiaVenta,
-  ajustarMedioPagoVenta,
-  aplicarPromocionVenta,
-  asignarClienteVenta,
-  asignarEstilistaLinea,
-  cambiarCantidadLinea,
-  cancelarVentaCobrada,
-  devolverLineasVenta,
-  reactivarVenta,
-  quitarMembresiaAplicada,
-  quitarMembresiaVenta,
-  quitarPaqueteDeLinea,
-  quitarPaqueteVenta,
-  quitarProductoVenta,
-  quitarPromocionVenta,
-  quitarServicioVenta,
-  usarPaqueteEnLinea,
-} from "@/app/admin/pos/actions";
+import { cancelarVentaCobrada, devolverLineasVenta, reactivarVenta } from "@/app/admin/pos/acciones/cancelacion";
+import { ajustarMedioPagoVenta } from "@/app/admin/pos/acciones/cobro";
+import { asignarEstilistaLinea, cambiarCantidadLinea, quitarProductoVenta, quitarServicioVenta } from "@/app/admin/pos/acciones/lineas";
+import { aplicarMembresiaVenta, quitarMembresiaAplicada, quitarMembresiaVenta } from "@/app/admin/pos/acciones/membresias";
+import { quitarPaqueteDeLinea, quitarPaqueteVenta, usarPaqueteEnLinea } from "@/app/admin/pos/acciones/paquetes";
+import { aplicarDescuento, aplicarPromocionVenta, quitarPromocionVenta } from "@/app/admin/pos/acciones/promociones";
+import { asignarClienteVenta } from "@/app/admin/pos/acciones/venta";
 import { CatalogoSelector } from "@/app/admin/pos/catalogo-selector";
 import { CobroForm } from "@/app/admin/pos/cobro-form";
 import { FacturarPanel } from "@/app/admin/pos/facturar-panel";

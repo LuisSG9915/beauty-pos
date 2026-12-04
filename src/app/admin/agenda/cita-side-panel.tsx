@@ -22,12 +22,7 @@ import {
   type CitaHistorialEvento,
 } from "@/app/admin/agenda/actions";
 import type { ResumenFormulaRapida } from "@/modules/expedientes/formulas";
-import {
-  cobrarAnticipo,
-  devolverAnticipo,
-  getCitaAnticipos,
-  type CitaAnticipo,
-} from "@/app/admin/pos/actions";
+import { cobrarAnticipo, devolverAnticipo, getCitaAnticipos, type CitaAnticipo } from "@/app/admin/pos/acciones/anticipos";
 import type { AgendaCita, AgendaRecurso } from "@/app/admin/agenda/agenda-types";
 import { EstadoVistaBadge } from "@/app/admin/agenda/cita-card";
 import { FichaForm } from "@/app/admin/clientes/ficha-form";
