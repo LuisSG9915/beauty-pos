@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -11,6 +10,7 @@ import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { getDatabase } from "@/db/client";
 import { getAdminContext, type AdminSearchParams } from "@/lib/admin-context";
+import { cargarPantallaRoles } from "@/modules/roles/queries";
 import { hasPermission, requireAccessPermission } from "@/lib/auth/authorization";
 import { buildAdminHref, firstParam } from "@/lib/url-context";
 
@@ -27,57 +27,9 @@ export default async function RolesPage({ searchParams }: { searchParams: Search
   const canEdit = hasPermission(context.access, "roles.editar");
   const db = getDatabase();
 
-  type RolesSqlRow = {
-    roles: Array<{
-      id: string;
-      clave: string;
-      nombre: string;
-      esSistema: boolean;
-      activo: boolean;
-      permisoIds: string[];
-      memberCount: number;
-    }>;
-    permisos: Array<{ id: string; clave: string; nombre: string; modulo: string }>;
-  };
-
   // Roles (con sus permisos y conteo de miembros embebidos) + catálogo de
   // permisos activos en UNA sola consulta SQL (antes 4 queries en 2 rondas).
-  const { rows } = await db.execute<RolesSqlRow>(sql`
-    select
-      coalesce((
-        select jsonb_agg(t) from (
-          select
-            r.id,
-            r.clave,
-            r.nombre,
-            r.es_sistema as "esSistema",
-            r.activo,
-            coalesce((
-              select jsonb_agg(rp.permiso_id)
-              from rel_roles_permisos rp
-              where rp.rol_id = r.id
-            ), '[]'::jsonb) as "permisoIds",
-            (
-              select count(*)::int
-              from rel_miembros_roles mr
-              where mr.rol_id = r.id
-            ) as "memberCount"
-          from cat_roles r
-          where r.organizacion_id = ${organizationId}
-          order by r.nombre asc
-        ) t
-      ), '[]'::jsonb) as roles,
-      coalesce((
-        select jsonb_agg(t) from (
-          select p.id, p.clave, p.nombre, p.modulo
-          from cat_permisos p
-          where p.activo = true
-          order by p.modulo asc, p.clave asc
-        ) t
-      ), '[]'::jsonb) as permisos
-  `);
-
-  const datos = rows[0];
+  const datos = await cargarPantallaRoles(db, organizationId);
   const roles = datos?.roles ?? [];
   const permisos = datos?.permisos ?? [];
 

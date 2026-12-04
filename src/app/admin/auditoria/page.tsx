@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import { notFound } from "next/navigation";
 
 import { AdminPageHeader } from "@/components/admin/page-header";
@@ -9,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldLabel, Input, Select } from "@/components/ui/field";
 import { getDatabase } from "@/db/client";
 import { getAdminContext, type AdminSearchParams } from "@/lib/admin-context";
+import { cargarPantallaAuditoria } from "@/modules/auditoria/queries";
 import { requireAccessPermission } from "@/lib/auth/authorization";
 import { PlanUpgradeNotice } from "@/components/plan-gate";
 import { contextoSuscripcionCache as contextoSuscripcion } from "@/modules/billing/queries";
@@ -35,73 +35,13 @@ export default async function AuditoriaPage({ searchParams }: { searchParams: Se
   const usuarioId = firstParam(params.usuarioId) ?? "";
   const page = Math.max(1, Number(firstParam(params.page) ?? "1") || 1);
 
-  const filtroDesde = desde ? sql` and ae.created_at >= ${new Date(`${desde}T00:00:00`)}` : sql``;
-  const filtroHasta = hasta ? sql` and ae.created_at < ${new Date(`${hasta}T23:59:59.999`)}` : sql``;
-  const filtroAccion = accion ? sql` and ae.accion = ${accion}` : sql``;
-  const filtroUsuario = usuarioId ? sql` and ae.usuario_id = ${usuarioId}` : sql``;
-
-  type EventoJson = {
-    id: string;
-    accion: string;
-    entidad: string | null;
-    entidadId: string | null;
-    detalle: unknown;
-    createdAt: string;
-    usuario: string | null;
-    sucursal: string | null;
-  };
-  type AuditoriaSqlRow = {
-    eventos: EventoJson[];
-    usuarios: Array<{ id: string; nombre: string }>;
-    acciones: Array<{ accion: string }>;
-  };
-
   // Eventos paginados + usuarios con actividad + acciones registradas en UNA
   // sola consulta SQL (antes 3 consultas en `Promise.all`). El contexto de
   // suscripción corre en la MISMA ronda: comparte la promesa en vuelo de
   // `AdminLayout` (React.cache), así la página paga 2 rondas y no 3.
-  const [suscripcion, { rows: sqlRows }] = await Promise.all([
+  const [suscripcion, datos] = await Promise.all([
     contextoSuscripcion(organizationId),
-    db.execute<AuditoriaSqlRow>(sql`
-    select
-      coalesce((
-        select jsonb_agg(t) from (
-          select
-            ae.id,
-            ae.accion,
-            ae.entidad,
-            ae.entidad_id as "entidadId",
-            ae.detalle,
-            to_char(ae.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "createdAt",
-            u.nombre as usuario,
-            s.nombre as sucursal
-          from auditoria_eventos ae
-          left join usuarios u on u.id = ae.usuario_id
-          left join sucursales s on s.id = ae.sucursal_id
-          where ae.organizacion_id = ${organizationId}${filtroDesde}${filtroHasta}${filtroAccion}${filtroUsuario}
-          order by ae.created_at desc
-          limit ${PAGE_SIZE + 1} offset ${(page - 1) * PAGE_SIZE}
-        ) t
-      ), '[]'::jsonb) as eventos,
-      coalesce((
-        select jsonb_agg(t) from (
-          select u.id, u.nombre
-          from usuarios u
-          join auditoria_eventos ae2 on ae2.usuario_id = u.id
-          where ae2.organizacion_id = ${organizationId}
-          group by u.id, u.nombre
-          order by u.nombre asc
-        ) t
-      ), '[]'::jsonb) as usuarios,
-      coalesce((
-        select jsonb_agg(jsonb_build_object('accion', accion) order by accion)
-        from (
-          select distinct ae3.accion
-          from auditoria_eventos ae3
-          where ae3.organizacion_id = ${organizationId}
-        ) t
-      ), '[]'::jsonb) as acciones
-    `),
+    cargarPantallaAuditoria(db, { organizationId, desde, hasta, accion, usuarioId, page, pageSize: PAGE_SIZE }),
   ]);
 
   if (!suscripcion.capacidades.has("auditoria")) {
@@ -114,7 +54,6 @@ export default async function AuditoriaPage({ searchParams }: { searchParams: Se
     );
   }
 
-  const datos = sqlRows[0];
   const eventos = (datos?.eventos ?? []).map((e) => ({ ...e, createdAt: new Date(e.createdAt) }));
   const usuariosRows = datos?.usuarios ?? [];
   const accionesRows = datos?.acciones ?? [];

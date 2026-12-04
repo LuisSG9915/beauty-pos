@@ -54,6 +54,8 @@ Catálogo en `src/lib/auth/permissions.ts`; defaults de roles en `defaults.ts`.
 | Datos | `src/db/` | `client.ts` (`getDatabase()` pool por request), `schema/` |
 | Transversal | `src/lib/` | auth, formato, glosario, caché KV, audit, email |
 
+Las páginas no llevan SQL: cada pantalla llama a una función `cargarPantalla*` / `listar*` de `src/modules/<modulo>/queries.ts` (una sola consulta fusionada con subselects `jsonb`; ver `AGENTS.md`).
+
 Ejemplo completo: gastos = `src/app/admin/gastos/` (UI) + `src/modules/gastos/` (lógica).
 **Copia ese patrón al crear un módulo nuevo.**
 

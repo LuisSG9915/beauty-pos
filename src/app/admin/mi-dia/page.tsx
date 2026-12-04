@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import Link from "next/link";
 
 import { MiDiaBoard, type MiDiaCita } from "@/app/admin/mi-dia/mi-dia-board";
@@ -12,6 +11,7 @@ import { todayDateInput } from "@/lib/format";
 import { GLOSARIO } from "@/lib/glosario";
 import { buildAdminHref } from "@/lib/url-context";
 import { dayBoundsUtc } from "@/modules/agenda";
+import { cargarMiDia } from "@/modules/mi-dia/queries";
 import { conAlergias } from "@/modules/expedientes/alergias";
 
 export const dynamic = "force-dynamic";
@@ -77,97 +77,20 @@ export default async function MiDiaPage({ searchParams }: { searchParams: Search
   const puedeVerAlergias = hasPermission(context.access, "expedientes.alergias_ver");
   const puedeAlergiaPrivada = hasPermission(context.access, "expedientes.privado");
 
-  // Una sola ronda SQL: citas del día del usuario con sus servicios y alergias
-  // anidados en jsonb + totales de propinas y comisiones como subselects
-  // escalares. Antes eran 5 consultas en 2 rondas; cada una abría una
-  // conexión fría al pool (~60 ms handshake + ~100 ms RT). El gate de
-  // expedientes.alergias_ver/privado se evalúa aquí, no en la BD.
-  type MiDiaRow = {
-    citas: Array<{
-      id: string;
-      fechaHora: string;
-      duracionMinutos: number;
-      estado: string;
-      notas: string | null;
-      totalEstimado: string;
-      version: number;
-      clienteId: string | null;
-      clienteNombre: string | null;
-      clienteNotas: string | null;
-      ventaId: string | null;
-      ventaEstado: string | null;
-      servicios: string[];
-      alergias: string | null;
-    }>;
-    propinasTotal: string;
-    comisionesTotal: string;
-  };
-  const result = await db.execute<MiDiaRow>(sql`
-    select
-      coalesce((
-        select jsonb_agg(jsonb_build_object(
-            'id', c.id,
-            'fechaHora', to_char(c.fecha_hora at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-            'duracionMinutos', c.duracion_minutos,
-            'estado', c.estado,
-            'notas', c.notas,
-            'totalEstimado', c.total_estimado::text,
-            'version', c.version,
-            'clienteId', c.cliente_id,
-            'clienteNombre', cl.nombre,
-            'clienteNotas', cl.notas_operativas,
-            'ventaId', v.id,
-            'ventaEstado', v.estado,
-            'servicios', coalesce((
-              select jsonb_agg(s.nombre)
-                from detalle_citas_servicios dcs
-                join servicios s on dcs.servicio_id = s.id
-               where dcs.cita_id = c.id and dcs.activo
-            ), '[]'::jsonb),
-            'alergias', case when ${puedeVerAlergias} then (
-              select string_agg(coalesce(f.notas, f.formula), ' · ')
-                from clientes_fichas_tecnicas f
-               where f.organizacion_id = ${organization.id} and f.tipo = 'alergia'
-                 and f.activo and f.cliente_id = c.cliente_id
-                 and (not f.privada or ${puedeAlergiaPrivada})
-            ) end
-          ) order by c.fecha_hora)
-          from citas c
-          left join clientes cl on c.cliente_id = cl.id
-          left join ventas v on v.cita_id = c.id and v.activo
-         where c.organizacion_id = ${organization.id}
-           and c.sucursal_id = ${branch.id}
-           and c.usuario_id = ${user.id}
-           and c.activo
-           and c.fecha_hora >= ${bounds.iniciaAt}
-           and c.fecha_hora < ${bounds.terminaAt}
-      ), '[]'::jsonb) as citas,
-      (select coalesce(sum(dvp.monto), 0)::text
-        from detalle_ventas_propinas dvp
-        join ventas v on dvp.venta_id = v.id
-       where dvp.usuario_id = ${user.id} and dvp.activo
-         and v.organizacion_id = ${organization.id}
-         and v.sucursal_id = ${branch.id}
-         and v.activo
-         and coalesce(v.cobrada_at, v.created_at) >= ${bounds.iniciaAt}
-         and coalesce(v.cobrada_at, v.created_at) < ${bounds.terminaAt}
-      ) as "propinasTotal",
-      (select coalesce(sum(dvc.monto), 0)::text
-        from detalle_ventas_comisiones dvc
-        join ventas v on dvc.venta_id = v.id
-       where dvc.usuario_id = ${user.id} and dvc.activo
-         and v.organizacion_id = ${organization.id}
-         and v.sucursal_id = ${branch.id}
-         and v.activo
-         and coalesce(v.cobrada_at, v.created_at) >= ${bounds.iniciaAt}
-         and coalesce(v.cobrada_at, v.created_at) < ${bounds.terminaAt}
-      ) as "comisionesTotal"
-  `);
+  const miDia = await cargarMiDia(db, {
+    organizacionId: organization.id,
+    sucursalId: branch.id,
+    usuarioId: user.id,
+    iniciaAt: bounds.iniciaAt,
+    terminaAt: bounds.terminaAt,
+    puedeVerAlergias,
+    puedeAlergiaPrivada,
+  });
 
-  const citaRows = result.rows[0]?.citas ?? [];
+  const citaRows = miDia?.citas ?? [];
 
-  const propinas = Number(result.rows[0]?.propinasTotal ?? 0);
-  const comisiones = Number(result.rows[0]?.comisionesTotal ?? 0);
+  const propinas = Number(miDia?.propinasTotal ?? 0);
+  const comisiones = Number(miDia?.comisionesTotal ?? 0);
 
   const citasSerializadas: MiDiaCita[] = citaRows.map(({ alergias, ...row }) => ({
     ...row,
