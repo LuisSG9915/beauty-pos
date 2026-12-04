@@ -245,13 +245,15 @@ No se "arregla" un bloqueo inventando: se documenta y se resuelve con el dueño.
 |---|---|---|
 | `pnpm typecheck` | Siempre | 0 errores |
 | `pnpm lint` | Siempre | 0 errores, 0 avisos nuevos |
-| `pnpm test` | Siempre | ~585 pruebas en verde (4 omitidas conocidas) |
+| `pnpm test` | Siempre | ~655 pruebas en verde (4 omitidas conocidas) |
 | `pnpm db:check` | Si toca `src/db/schema/**` | 100 % sincronizado |
 | `pnpm test:usability` | Si toca UI (con `pnpm dev`) | 0 errores, 0 avisos nuevos |
 | `pnpm test:perf` | Si toca datos o navegación | Dentro del presupuesto de §4 |
 | `pnpm test:smoke` | Si toca agenda, cobro, caja o auth | Flujo completo en verde |
 | `pnpm tsx scripts/load-sim.ts` | Antes de un despliegue grande | Sin errores; p95 estable |
 
+`typecheck`, `lint` y `test` también corren en CI (`.github/workflows/ci.yml`) en cada
+pull request y en cada push a `main`; el resto de puertas son manuales.
 El detalle de cada arnés está en `AGENTS.md`. Si un comando no puede correr
 (falta `.env`, falta Chrome, falta base), se reporta como limitación —no se
 omite en silencio.
@@ -337,6 +339,7 @@ si falla en iPhone) y 81 (enlace público del ticket / API de WhatsApp).
 ```
 readme/
   README.md                  ← este plan maestro
+  MAPA-DEL-CODIGO.md         ← cómo se organiza el código (leer primero si eres nuevo)
   PLANTILLA-PLAN.md          ← cómo se escribe una misión (contrato para Argon)
   analisis/
     argon-entrega.md         ← investigación y contrato de entrega a Argon

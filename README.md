@@ -2,6 +2,8 @@
 
 POS SaaS multiempresa para salones de belleza en México (<https://melena.app>, worker técnico `beauty-pos`). La aplicación usa Next.js, TypeScript, Drizzle ORM, CockroachDB y Better Auth, y se despliega como un único Cloudflare Worker mediante OpenNext.
 
+**¿Nuevo en el código?** Lee primero [`readme/MAPA-DEL-CODIGO.md`](readme/MAPA-DEL-CODIGO.md) (organizaciones, sucursales, capas y dónde buscar cada cosa). El plan de trabajo está en [`readme/README.md`](readme/README.md).
+
 La identidad de marca (nombre, tagline, dominio, correo de soporte) vive en `src/lib/brand.ts`.
 
 ## Requisitos
@@ -62,13 +64,7 @@ pnpm build:worker
 pnpm wrangler dev
 ```
 
-El despliegue se realizará con OpenNext:
-
-```bash
-pnpm deploy
-```
-
-No se debe desplegar hasta configurar el Worker, Hyperdrive y los secretos de producción.
+El despliegue se hace con OpenNext. Usa `pnpm run deploy` (ojo: `pnpm deploy` a secas es otro comando de pnpm y falla). Los pasos y requisitos (Hyperdrive, secretos, variable local de conexión) están en la sección «Base de datos y despliegue» de [`AGENTS.md`](AGENTS.md).
 
 ## Comandos
 
@@ -84,6 +80,10 @@ No se debe desplegar hasta configurar el Worker, Hyperdrive y los secretos de pr
 | `pnpm db:generate` | Generar migraciones Drizzle |
 | `pnpm db:migrate` | Aplicar migraciones explícitas |
 | `pnpm db:check` | Revisar migraciones Drizzle |
+
+## Integración continua
+
+`.github/workflows/ci.yml` corre `typecheck`, `lint` y `test` en cada pull request y en cada push a `main`. Los E2E (`test:smoke`, `test:flows`, `test:usability`, `test:perf`) son manuales: necesitan base de datos y `pnpm dev`.
 
 ## Convenciones iniciales
 
