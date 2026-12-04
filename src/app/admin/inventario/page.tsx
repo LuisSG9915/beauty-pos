@@ -1,6 +1,5 @@
 import { AlertTriangle, ArrowLeftRight, Package, PackageX, Wallet } from "lucide-react";
 import Link from "next/link";
-import { sql } from "drizzle-orm";
 
 import { MovimientoForm } from "@/app/admin/inventario/movimiento-form";
 import { DataTable, type DataTableColumn } from "@/components/admin/data-table";
@@ -19,7 +18,7 @@ import { getAdminContext } from "@/lib/admin-context";
 import { hasPermission, requireAccessPermission } from "@/lib/auth/authorization";
 import { formatCurrency, formatDateTime, formatQuantity } from "@/lib/format";
 import { buildAdminHref, normalizeView } from "@/lib/url-context";
-import { cargarPanelInventario } from "@/modules/inventory";
+import { cargarDatosInventarioSucursal, cargarPanelInventario, type ProductoItem } from "@/modules/inventory";
 
 export const dynamic = "force-dynamic";
 
@@ -89,120 +88,16 @@ export default async function InventarioPage({ searchParams }: { searchParams: S
   const sucursalesPanel = vistaTodas ? context.branches.map((item) => item.id) : [branch.id];
 
   const db = getDatabase();
-  type ProductoItem = {
-    id: string;
-    sku: string;
-    nombre: string;
-    tipo: string;
-    costo: string;
-    stockMinimo: string;
-    unidad: string | null;
-    stockActual: string;
-  };
-  type MovimientoItem = {
-    id: string;
-    tipo: string;
-    cantidad: string;
-    stockResultante: string;
-    notas: string | null;
-    createdAt: string;
-    productoNombre: string;
-    sku: string;
-  };
-  type ConsumoItem = { servicio: string; insumo: string; unidad: string | null; consumo: string };
-  type UbicacionItem = { productoId: string; ubicacion: string };
-  type InventarioRow = {
-    productos: ProductoItem[];
-    movimientos: MovimientoItem[];
-    consumo: ConsumoItem[];
-    ubicaciones: UbicacionItem[];
-  };
-
   // Datos de sucursal en UNA sola ronda (antes 5 consultas paralelas; cada
   // consulta paralela abre una conexión fría al pool). Catálogo ya trae su
   // `stockActual` unido; el consumo backbar es el teórico de los últimos 30
   // días (rel_servicios_insumos × líneas de servicio cobradas en la sucursal).
   const [datosResult, panel] = await Promise.all([
-    db.execute<InventarioRow>(sql`
-      select
-        coalesce((
-          select jsonb_agg(t) from (
-            select
-              p.id,
-              p.sku,
-              p.nombre,
-              p.tipo,
-              ${puedeVerFinanzas ? sql`p.costo::text` : sql`'0'::text`} as costo,
-              p.stock_minimo::text as "stockMinimo",
-              um.clave as unidad,
-              coalesce(st.stock_actual, 0)::text as "stockActual"
-            from productos p
-            left join cat_unidades_medida um on um.id = p.unidad_medida_id
-            left join inventario_stock st
-              on st.producto_id = p.id
-             and st.organizacion_id = ${organization.id}
-             and st.sucursal_id = ${branch.id}
-            where p.organizacion_id = ${organization.id} and p.activo
-            order by p.nombre
-          ) t
-        ), '[]'::jsonb) as productos,
-        coalesce((
-          select jsonb_agg(t) from (
-            select
-              m.id,
-              m.tipo,
-              m.cantidad::text as cantidad,
-              m.stock_resultante::text as "stockResultante",
-              m.notas,
-              to_char(m.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "createdAt",
-              p.nombre as "productoNombre",
-              p.sku
-            from movimientos_inventario m
-            join productos p on p.id = m.producto_id
-            where m.organizacion_id = ${organization.id} and m.sucursal_id = ${branch.id}
-            order by m.created_at desc
-            limit 30
-          ) t
-        ), '[]'::jsonb) as movimientos,
-        coalesce((
-          select jsonb_agg(t) from (
-            select
-              s.nombre as servicio,
-              p.nombre as insumo,
-              um.clave as unidad,
-              coalesce(sum(d.cantidad::numeric * ri.cantidad), 0)::text as consumo
-            from detalle_ventas_servicios d
-            join ventas v on v.id = d.venta_id
-              and v.sucursal_id = ${branch.id}
-              and v.estado = 'completada'
-              and v.activo
-              and coalesce(v.cobrada_at, v.created_at) >= now() - interval '30 days'
-            join servicios s on s.id = d.servicio_id
-            join rel_servicios_insumos ri on ri.servicio_id = d.servicio_id and ri.activo
-            join productos p on p.id = ri.producto_id
-            left join cat_unidades_medida um on um.id = p.unidad_medida_id
-            where d.activo
-            group by s.nombre, p.nombre, um.clave
-          ) t
-        ), '[]'::jsonb) as consumo,
-        coalesce((
-          select jsonb_agg(t) from (
-            select
-              iu.producto_id as "productoId",
-              u.nombre as ubicacion
-            from inventario_ubicaciones iu
-            join ubicaciones u on u.id = iu.ubicacion_id and u.activo
-            where iu.organizacion_id = ${organization.id}
-              and u.sucursal_id = ${branch.id}
-              and iu.cantidad > 0
-            order by u.nombre
-          ) t
-        ), '[]'::jsonb) as ubicaciones
-    `),
+    cargarDatosInventarioSucursal(db, { organizacionId: organization.id, sucursalId: branch.id, puedeVerFinanzas }),
     cargarPanelInventario(db, { organizacionId: organization.id, sucursalIds: sucursalesPanel }),
   ]);
 
-  const datos = datosResult.rows[0];
+  const datos = datosResult;
   const catalogoProductos = datos?.productos ?? [];
   const movimientos = datos?.movimientos ?? [];
   const consumoPorServicio = datos?.consumo ?? [];

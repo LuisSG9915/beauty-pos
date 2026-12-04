@@ -134,3 +134,121 @@ export async function cargarPanelInventario(
     valorMovimiento30d: Number(row?.valor_movimiento_30d ?? 0),
   };
 }
+
+export type ProductoItem = {
+  id: string;
+  sku: string;
+  nombre: string;
+  tipo: string;
+  costo: string;
+  stockMinimo: string;
+  unidad: string | null;
+  stockActual: string;
+};
+export type MovimientoItem = {
+  id: string;
+  tipo: string;
+  cantidad: string;
+  stockResultante: string;
+  notas: string | null;
+  createdAt: string;
+  productoNombre: string;
+  sku: string;
+};
+export type ConsumoItem = { servicio: string; insumo: string; unidad: string | null; consumo: string };
+export type UbicacionItem = { productoId: string; ubicacion: string };
+export type InventarioRow = {
+  productos: ProductoItem[];
+  movimientos: MovimientoItem[];
+  consumo: ConsumoItem[];
+  ubicaciones: UbicacionItem[];
+};
+
+/**
+ * Datos de la pestaña de sucursal en UNA sola ronda (catálogo con stock unido,
+ * últimos 30 movimientos, consumo backbar teórico de 30 días y ubicaciones).
+ * El costo solo sale con `puedeVerFinanzas`.
+ */
+export async function cargarDatosInventarioSucursal(
+  db: InventarioDb,
+  input: { organizacionId: string; sucursalId: string; puedeVerFinanzas: boolean },
+): Promise<InventarioRow | undefined> {
+  const { organizacionId, sucursalId, puedeVerFinanzas } = input;
+  const result = await db.execute<InventarioRow>(sql`
+      select
+        coalesce((
+          select jsonb_agg(t) from (
+            select
+              p.id,
+              p.sku,
+              p.nombre,
+              p.tipo,
+              ${puedeVerFinanzas ? sql`p.costo::text` : sql`'0'::text`} as costo,
+              p.stock_minimo::text as "stockMinimo",
+              um.clave as unidad,
+              coalesce(st.stock_actual, 0)::text as "stockActual"
+            from productos p
+            left join cat_unidades_medida um on um.id = p.unidad_medida_id
+            left join inventario_stock st
+              on st.producto_id = p.id
+             and st.organizacion_id = ${organizacionId}
+             and st.sucursal_id = ${sucursalId}
+            where p.organizacion_id = ${organizacionId} and p.activo
+            order by p.nombre
+          ) t
+        ), '[]'::jsonb) as productos,
+        coalesce((
+          select jsonb_agg(t) from (
+            select
+              m.id,
+              m.tipo,
+              m.cantidad::text as cantidad,
+              m.stock_resultante::text as "stockResultante",
+              m.notas,
+              to_char(m.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "createdAt",
+              p.nombre as "productoNombre",
+              p.sku
+            from movimientos_inventario m
+            join productos p on p.id = m.producto_id
+            where m.organizacion_id = ${organizacionId} and m.sucursal_id = ${sucursalId}
+            order by m.created_at desc
+            limit 30
+          ) t
+        ), '[]'::jsonb) as movimientos,
+        coalesce((
+          select jsonb_agg(t) from (
+            select
+              s.nombre as servicio,
+              p.nombre as insumo,
+              um.clave as unidad,
+              coalesce(sum(d.cantidad::numeric * ri.cantidad), 0)::text as consumo
+            from detalle_ventas_servicios d
+            join ventas v on v.id = d.venta_id
+              and v.sucursal_id = ${sucursalId}
+              and v.estado = 'completada'
+              and v.activo
+              and coalesce(v.cobrada_at, v.created_at) >= now() - interval '30 days'
+            join servicios s on s.id = d.servicio_id
+            join rel_servicios_insumos ri on ri.servicio_id = d.servicio_id and ri.activo
+            join productos p on p.id = ri.producto_id
+            left join cat_unidades_medida um on um.id = p.unidad_medida_id
+            where d.activo
+            group by s.nombre, p.nombre, um.clave
+          ) t
+        ), '[]'::jsonb) as consumo,
+        coalesce((
+          select jsonb_agg(t) from (
+            select
+              iu.producto_id as "productoId",
+              u.nombre as ubicacion
+            from inventario_ubicaciones iu
+            join ubicaciones u on u.id = iu.ubicacion_id and u.activo
+            where iu.organizacion_id = ${organizacionId}
+              and u.sucursal_id = ${sucursalId}
+              and iu.cantidad > 0
+            order by u.nombre
+          ) t
+        ), '[]'::jsonb) as ubicaciones
+  `);
+  return result.rows[0];
+}
