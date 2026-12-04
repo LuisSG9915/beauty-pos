@@ -51,3 +51,6 @@ next-env.d.ts
 
 # scripts desechables de depuración (git add -f para conservar uno)
 scripts/scratch/
+
+# logs locales
+*.log
