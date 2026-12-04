@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -17,6 +16,7 @@ import { hasPermission } from "@/lib/auth/authorization";
 import { formatCurrency } from "@/lib/format";
 import { buildAdminHref, firstParam } from "@/lib/url-context";
 import { contextoSuscripcionCache, getPlanesActivos, getSuscripcionActualCache } from "@/modules/billing/queries";
+import { cargarPantallaSucursales } from "@/modules/sucursales/queries";
 import { motivoBloqueoSucursal, puedeCrearOtraSucursal } from "@/modules/sucursales/rules";
 
 export const dynamic = "force-dynamic";
@@ -38,84 +38,17 @@ export default async function SucursalesPage({ searchParams }: Props) {
   const puedeEditar = hasPermission(context.access, "sucursales.editar") && !context.access.soloLectura;
   const db = getDatabase();
 
-  type SucursalItem = {
-    id: string;
-    nombre: string;
-    clave: string;
-    direccion: string | null;
-    telefono: string | null;
-    correo: string | null;
-    zonaHoraria: string | null;
-    capacidadSinAsignar: number;
-    exigirCorteParaCobrar: boolean;
-    reservasOnline: boolean;
-    reservasAutoConfirmar: boolean;
-    reservasCancelacionHoras: number;
-    reservasAnticipacionMinutos: number;
-    reservasHorizonteDias: number;
-    activo: boolean;
-  };
-  type MiembroItem = { usuarioId: string; nombre: string; correo: string };
-  type AsignacionItem = { usuarioId: string; sucursalId: string };
-  type SucursalesRow = {
-    sucursales: SucursalItem[];
-    miembros: MiembroItem[];
-    asignaciones: AsignacionItem[];
-  };
-
   // Sucursales + equipo + asignaciones en UNA ronda con subselects jsonb
   // (antes 3 consultas paralelas que abrían 3 conexiones al pool). El precio
   // del plan sale del catálogo cacheado en KV y la suscripción de la caché
   // por request — ninguno paga una ronda SQL extra.
-  const [datosResult, ctx, suscripcion, planesActivos] = await Promise.all([
-    db.execute<SucursalesRow>(sql`
-      select
-        coalesce((
-          select jsonb_agg(t) from (
-            select
-              s.id,
-              s.nombre,
-              s.clave,
-              s.direccion,
-              s.telefono,
-              s.correo,
-              s.zona_horaria as "zonaHoraria",
-              s.capacidad_sin_asignar as "capacidadSinAsignar",
-              s.exigir_corte_para_cobrar as "exigirCorteParaCobrar",
-              s.reservas_online as "reservasOnline",
-              s.reservas_auto_confirmar as "reservasAutoConfirmar",
-              s.reservas_cancelacion_horas as "reservasCancelacionHoras",
-              s.reservas_anticipacion_minutos as "reservasAnticipacionMinutos",
-              s.reservas_horizonte_dias as "reservasHorizonteDias",
-              s.activo
-            from sucursales s
-            where s.organizacion_id = ${organization.id}
-            order by s.nombre
-          ) t
-        ), '[]'::jsonb) as sucursales,
-        coalesce((
-          select jsonb_agg(t) from (
-            select u.id as "usuarioId", u.nombre, u.correo
-            from miembros_organizaciones mo
-            join usuarios u on u.id = mo.usuario_id
-            where mo.organizacion_id = ${organization.id} and mo.estado = 'activo'
-            order by u.nombre
-          ) t
-        ), '[]'::jsonb) as miembros,
-        coalesce((
-          select jsonb_agg(t) from (
-            select rus.usuario_id as "usuarioId", rus.sucursal_id as "sucursalId"
-            from rel_usuarios_sucursales rus
-            where rus.organizacion_id = ${organization.id}
-          ) t
-        ), '[]'::jsonb) as asignaciones
-    `),
+  const [datos, ctx, suscripcion, planesActivos] = await Promise.all([
+    cargarPantallaSucursales(db, organization.id),
     contextoSuscripcionCache(organization.id),
     getSuscripcionActualCache(organization.id),
     getPlanesActivos(),
   ]);
 
-  const datos = datosResult.rows[0];
   const lista = datos?.sucursales ?? [];
   const miembros = datos?.miembros ?? [];
   const asignaciones = datos?.asignaciones ?? [];
