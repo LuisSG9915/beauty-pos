@@ -6,8 +6,9 @@ vi.mock("next/navigation", () => ({
   redirect: vi.fn(),
 }));
 
-vi.mock("@/db/client", () => ({
-  getDatabase: vi.fn(),
+vi.mock("@/lib/auth/authorization", () => ({
+  resolveAccessSafe: vi.fn(),
+  hasPermission: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/access", () => ({
@@ -19,29 +20,15 @@ vi.mock("@/modules/pos/queries", () => ({
 }));
 
 import { redirect } from "next/navigation";
-import { getDatabase } from "@/db/client";
+import { hasPermission, resolveAccessSafe } from "@/lib/auth/authorization";
 import { requireAuthenticatedUser } from "@/lib/auth/access";
 import { guardarConfiguracionesPos } from "@/modules/pos/queries";
 
 const orgId = "11111111-1111-4111-8111-111111111111";
 const userId = "33333333-3333-3333-3333-333333333333";
 
-let filasMembresia: Array<{ id: string }> = [];
-
-const mockDb = {
-  select: vi.fn(() => ({
-    from: () => ({
-      where: () => ({
-        limit: () => Promise.resolve(filasMembresia),
-      }),
-    }),
-  })),
-};
-
 beforeEach(() => {
   vi.clearAllMocks();
-  filasMembresia = [];
-  vi.mocked(getDatabase).mockReturnValue(mockDb as never);
   vi.mocked(requireAuthenticatedUser).mockResolvedValue({
     session: {} as never,
     user: { id: userId } as { id: string },
@@ -51,7 +38,8 @@ beforeEach(() => {
 });
 
 function mockeoMembresia(existe: boolean) {
-  filasMembresia = existe ? [{ id: "membresia-id" }] : ([] as Array<{ id: string }>);
+  vi.mocked(resolveAccessSafe).mockResolvedValue((existe ? { permissions: new Set() } : null) as never);
+  vi.mocked(hasPermission).mockReturnValue(existe);
 }
 
 function formData(valores: Record<string, boolean>, organizacionId = orgId) {

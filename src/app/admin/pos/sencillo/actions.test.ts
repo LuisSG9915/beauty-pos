@@ -14,7 +14,14 @@ vi.mock("@/lib/auth/access", () => ({
   requireAuthenticatedUser: vi.fn(),
 }));
 
+vi.mock("@/lib/auth/authorization", () => ({
+  resolveAccessSafe: vi.fn(),
+  hasPermission: vi.fn(),
+  sucursalesActivasDelAcceso: vi.fn(),
+}));
+
 import { redirect } from "next/navigation";
+import { hasPermission, resolveAccessSafe, sucursalesActivasDelAcceso } from "@/lib/auth/authorization";
 import { getDatabase } from "@/db/client";
 import { requireAuthenticatedUser } from "@/lib/auth/access";
 
@@ -36,24 +43,10 @@ beforeEach(() => {
   vi.mocked(redirect).mockImplementation(() => undefined as never);
 });
 
-function mockeoSelect(
-  filasPrimera: Array<{ id: string }>,
-  filasSegunda: Array<{ id: string }>,
-) {
-  let llamada = 0;
-  mockDb.select.mockImplementation(() => {
-    llamada++;
-    return {
-      from: () => ({
-        where: () => ({
-          limit: () =>
-            llamada === 1
-              ? Promise.resolve(filasPrimera)
-              : Promise.resolve(filasSegunda),
-        }),
-      }),
-    };
-  });
+function mockeoAcceso(miembro: boolean, sucursales: Array<{ id: string }>) {
+  vi.mocked(resolveAccessSafe).mockResolvedValue((miembro ? { permissions: new Set() } : null) as never);
+  vi.mocked(hasPermission).mockReturnValue(miembro);
+  vi.mocked(sucursalesActivasDelAcceso).mockResolvedValue(sucursales as never);
 }
 
 function mockeoVenta(id: string) {
@@ -72,7 +65,7 @@ function formData(organizacionId = orgId) {
 
 describe("crearVentaSencilla", () => {
   it("crea una venta directa y redirige al cobro sencillo", async () => {
-    mockeoSelect([{ id: "miembro-id" }], [{ id: "sucursal-id" }]);
+    mockeoAcceso(true, [{ id: "sucursal-id" }]);
     mockeoVenta("venta-id-1");
 
     const fd = formData(orgId);
@@ -85,7 +78,7 @@ describe("crearVentaSencilla", () => {
   });
 
   it("rechaza cuando el usuario no es miembro de la organización", async () => {
-    mockeoSelect([], [{ id: "sucursal-id" }]);
+    mockeoAcceso(false, [{ id: "sucursal-id" }]);
 
     const fd = formData(orgId);
     await crearVentaSencilla(fd);
@@ -96,7 +89,7 @@ describe("crearVentaSencilla", () => {
   });
 
   it("rechaza cuando no hay sucursal activa", async () => {
-    mockeoSelect([{ id: "miembro-id" }], []);
+    mockeoAcceso(true, []);
 
     const fd = formData(orgId);
     await crearVentaSencilla(fd);
@@ -106,8 +99,20 @@ describe("crearVentaSencilla", () => {
     );
   });
 
+  it("rechaza cuando el miembro no tiene permiso ventas.crear", async () => {
+    mockeoAcceso(true, [{ id: "sucursal-id" }]);
+    vi.mocked(hasPermission).mockReturnValue(false);
+
+    await crearVentaSencilla(formData(orgId));
+
+    expect(mockDb.insert).not.toHaveBeenCalled();
+    expect(vi.mocked(redirect)).toHaveBeenCalledWith(
+      `/admin/pos/sencillo?organizationId=${orgId}&error=no-acceso`,
+    );
+  });
+
   it("rechaza cuando el identificador de organización no es un UUID", async () => {
-    mockeoSelect([{ id: "miembro-id" }], [{ id: "sucursal-id" }]);
+    mockeoAcceso(true, [{ id: "sucursal-id" }]);
 
     const fd = formData("no-es-un-uuid");
     await crearVentaSencilla(fd);

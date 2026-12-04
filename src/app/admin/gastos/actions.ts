@@ -10,7 +10,7 @@ import { catCategoriasGastos, gastos } from "@/db/schema/finance";
 import { cortesCaja, movimientosCaja } from "@/db/schema/operations";
 import { actionError, actionSuccess, parseWithSchema, type ActionState } from "@/lib/action-state";
 import { auditEvent } from "@/lib/audit";
-import { canAccessBranch, checkPermission } from "@/lib/auth/authorization";
+import { assertBranchScope, canAccessBranch, checkPermission } from "@/lib/auth/authorization";
 import { withDbRetry } from "@/db/retry";
 import { requiereCapacidad } from "@/modules/billing/queries";
 import { afectaCaja, puedeRevertir, validarGastoInput } from "@/modules/gastos/rules";
@@ -42,7 +42,7 @@ export async function registrarGastoAction(_previousState: ActionState, formData
   if (!access) return actionError("No tienes permiso para registrar gastos.");
   const negado = await requiereCapacidad(input.organizacionId, "gastos");
   if (negado) return actionError(negado);
-  if (!canAccessBranch(access, input.sucursalId)) return actionError("La sucursal no está dentro de tu alcance.");
+  if (!(await assertBranchScope(access, input.sucursalId))) return actionError("La sucursal no está dentro de tu alcance.");
   const { user } = access;
   const db = getDatabase();
 

@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { getDatabase } from "@/db/client";
-import { servicios } from "@/db/schema/catalogs";
+import { catCategoriasServicios, servicios } from "@/db/schema/catalogs";
 import { checkPermission } from "@/lib/auth/authorization";
 import { revalidateCatalogos } from "@/lib/catalogo-cache";
 import { claveDisponible } from "@/lib/clave";
@@ -58,6 +58,12 @@ export async function saveService(_previousState: ServiceActionState, formData: 
   if (claveManual) {
     const duplicate = await db.select({ id: servicios.id }).from(servicios).where(and(eq(servicios.organizacionId, input.organizacionId), eq(sql`lower(${servicios.clave})`, claveManual.toLowerCase()), input.id ? ne(servicios.id, input.id) : undefined)).limit(1);
     if (duplicate.length > 0) return { error: "Ya existe un servicio con esa clave en la organización." };
+  }
+
+  // La categoría debe ser de la misma organización.
+  if (input.categoriaId) {
+    const [cat] = await db.select({ id: catCategoriasServicios.id }).from(catCategoriasServicios).where(and(eq(catCategoriasServicios.id, input.categoriaId), eq(catCategoriasServicios.organizacionId, input.organizacionId))).limit(1);
+    if (!cat) return { error: "La categoría no es válida." };
   }
 
   const values = {

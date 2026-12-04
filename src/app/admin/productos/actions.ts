@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { getDatabase } from "@/db/client";
-import { productos } from "@/db/schema/catalogs";
+import { catCategoriasProductos, catUnidadesMedida, productos } from "@/db/schema/catalogs";
 import { checkPermission, hasPermission, sucursalesActivasDelAcceso } from "@/lib/auth/authorization";
 import { revalidateCatalogos } from "@/lib/catalogo-cache";
 import { claveDisponible } from "@/lib/clave";
@@ -76,6 +76,16 @@ export async function saveProduct(_previousState: ProductActionState, formData: 
     if (input.id) conditions.push(ne(productos.id, input.id));
     const duplicate = await db.select({ id: productos.id }).from(productos).where(and(...conditions)).limit(1);
     if (duplicate.length > 0) return { error: "Ya existe un producto con ese SKU en la organización." };
+  }
+
+  // Categoría y unidad deben ser de la misma organización (no confiar en el id del formulario).
+  if (input.categoriaId) {
+    const [cat] = await db.select({ id: catCategoriasProductos.id }).from(catCategoriasProductos).where(and(eq(catCategoriasProductos.id, input.categoriaId), eq(catCategoriasProductos.organizacionId, input.organizacionId))).limit(1);
+    if (!cat) return { error: "La categoría no es válida." };
+  }
+  if (input.unidadMedidaId) {
+    const [uni] = await db.select({ id: catUnidadesMedida.id }).from(catUnidadesMedida).where(and(eq(catUnidadesMedida.id, input.unidadMedidaId), eq(catUnidadesMedida.organizacionId, input.organizacionId))).limit(1);
+    if (!uni) return { error: "La unidad de medida no es válida." };
   }
 
   const values = {

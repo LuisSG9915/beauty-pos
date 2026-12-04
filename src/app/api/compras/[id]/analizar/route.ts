@@ -76,7 +76,10 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
     return NextResponse.json({ error: "Compra no encontrada." }, { status: 404 });
   }
   const access = await resolveAccessSafe(compra.organizacionId, user);
-  if (!access || !hasPermission(access, "compras.editar")) {
+  if (!access) {
+    return NextResponse.json({ error: "Compra no encontrada." }, { status: 404 });
+  }
+  if (!hasPermission(access, "compras.editar")) {
     return NextResponse.json(
       { error: "No tienes permiso para editar compras." },
       { status: 403 },

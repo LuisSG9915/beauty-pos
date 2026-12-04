@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { getDatabase } from "@/db/client";
 import { catMediosPago } from "@/db/schema/catalogs";
-import { organizaciones, usuarios } from "@/db/schema/core";
+import { miembrosOrganizaciones, organizaciones, usuarios } from "@/db/schema/core";
 import { liquidacionesComisiones } from "@/db/schema/operations";
 import { actionError, actionSuccess, parseWithSchema, type ActionState } from "@/lib/action-state";
 import { auditEvent } from "@/lib/audit";
@@ -71,6 +71,10 @@ export async function liquidarComisionesAction(_previousState: ActionState, form
         const [profesional] = await tx
           .select({ id: usuarios.id, nombre: usuarios.nombre })
           .from(usuarios)
+          .innerJoin(
+            miembrosOrganizaciones,
+            and(eq(miembrosOrganizaciones.usuarioId, usuarios.id), eq(miembrosOrganizaciones.organizacionId, input.organizacionId), eq(miembrosOrganizaciones.estado, "activo")),
+          )
           .where(and(eq(usuarios.id, input.usuarioId), eq(usuarios.activo, true)))
           .limit(1);
         if (!profesional) return actionError("El profesional no es válido.");

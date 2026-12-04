@@ -1,13 +1,11 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { getDatabase } from "@/db/client";
-import { miembrosOrganizaciones } from "@/db/schema/core";
 import { buildAdminHref } from "@/lib/url-context";
 import { requireAuthenticatedUser } from "@/lib/auth/access";
+import { hasPermission, resolveAccessSafe } from "@/lib/auth/authorization";
 import { guardarConfiguracionesPos } from "@/modules/pos/queries";
 
 const schema = z.object({
@@ -55,16 +53,9 @@ export async function guardarSeleccionCaracteristicasPos(
 
   const { user } = await requireAuthenticatedUser();
 
-  const [membresia] = await getDatabase()
-    .select({ id: miembrosOrganizaciones.id })
-    .from(miembrosOrganizaciones)
-    .where(
-      and(
-        eq(miembrosOrganizaciones.organizacionId, organizacionId),
-        eq(miembrosOrganizaciones.usuarioId, user.id),
-      ),
-    )
-    .limit(1);
+  // Membresía activa + permiso (no basta con que exista la fila).
+  const access = await resolveAccessSafe(organizacionId, user);
+  const membresia = access && hasPermission(access, "organizaciones.editar");
 
   if (!membresia) {
     redirect(

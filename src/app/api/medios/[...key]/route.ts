@@ -1,11 +1,11 @@
-import { and, desc, eq, isNull, ne } from "drizzle-orm";
+import { and, desc, eq, exists, isNull, ne } from "drizzle-orm";
 import { revalidateTag } from "next/cache";
 import { after, type NextRequest, NextResponse } from "next/server";
 
 import { getDatabase } from "@/db/client";
 import { productos, servicios } from "@/db/schema/catalogs";
 import { medios, type MedioEntidad } from "@/db/schema/media";
-import { citas, reservasGestionTokens } from "@/db/schema/operations";
+import { citas, clientesFichasTecnicas, reservasGestionTokens } from "@/db/schema/operations";
 import { getApiSessionUser } from "@/lib/auth/access";
 import { hasPermission, resolveAccessSafe } from "@/lib/auth/authorization";
 import { catalogoTag } from "@/lib/catalogo-cache";
@@ -110,6 +110,24 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
               eq(citas.organizacionId, organizacionId),
               isNull(reservasGestionTokens.revocadoAt),
               eq(citas.activo, true),
+              // El token solo abre medios de fichas (no privadas) del cliente de SU cita.
+              exists(
+                db
+                  .select({ id: medios.id })
+                  .from(medios)
+                  .innerJoin(clientesFichasTecnicas, eq(clientesFichasTecnicas.id, medios.entidadId))
+                  .where(
+                    and(
+                      eq(medios.claveR2, clave),
+                      eq(medios.entidad, "ficha"),
+                      eq(medios.organizacionId, organizacionId),
+                      eq(medios.activo, true),
+                      eq(clientesFichasTecnicas.organizacionId, organizacionId),
+                      eq(clientesFichasTecnicas.clienteId, citas.clienteId),
+                      eq(clientesFichasTecnicas.privada, false),
+                    ),
+                  ),
+              ),
             ),
           )
           .limit(1);
