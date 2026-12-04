@@ -18,8 +18,7 @@ organizaciones  = el NEGOCIO ("Casa Magnolia"). Aquí se paga el plan.
 ```
 
 - Esquemas: `src/db/schema/` — `core.ts` (organizaciones, sucursales, usuarios,
-  miembros), `access.ts` (roles/permisos), `billing.ts`, `operations.ts`
-  (citas/ventas), `finance.ts`, etc.
+  miembros), `access.ts` (roles/permisos), `billing.ts`, `operations.ts` (barrel; tablas en `op-agenda`, `op-ventas`, `op-caja`, `op-paquetes`, `op-inventario`, `op-expedientes`, `op-facturacion`, `op-notificaciones`, `op-sistema`), `finance.ts`, etc.
 - **Regla de oro:** toda consulta filtra por `organizacion_id`. Es el aislamiento
   entre negocios. Si falta, hay fuga de datos entre salones.
 - **Admin de plataforma** (`usuarios.es_administrador_plataforma`): dueño de la

@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { CalendarClock, CircleAlert, CheckCircle2, XCircle } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
+import { MENSAJE_SIN_CONEXION } from "@/lib/glosario";
 import type { ReservaGestionPublica } from "@/modules/reservas/gestion";
 import { dayKey } from "@/modules/agenda/timezone";
 import { cancelarMiCita, confirmarMiCita, reagendarMiCita, slotsMiCita } from "./actions";
@@ -39,6 +41,7 @@ function formatoHora(iso: string, zonaHoraria: string) {
  * horarios libres se piden al servidor por día (re-validados al confirmar).
  */
 export function GestionPanel({ token, reserva }: { token: string; reserva: ReservaGestionPublica }) {
+  const router = useRouter();
   const [modo, setModo] = useState<"menu" | "cancelar" | "reagendar">("menu");
   const [telefono, setTelefono] = useState("");
   const [diaKeySel, setDiaKeySel] = useState("");
@@ -65,7 +68,15 @@ export function GestionPanel({ token, reserva }: { token: string; reserva: Reser
     if (modo !== "reagendar" || !diaKeySel) return;
     let cancelado = false;
     startTransition(async () => {
-      const res = await slotsMiCita(token, diaKeySel);
+      let res: Awaited<ReturnType<typeof slotsMiCita>>;
+      try {
+        res = await slotsMiCita(token, diaKeySel);
+      } catch {
+        if (cancelado) return;
+        setSlots([]);
+        setSlotsError(MENSAJE_SIN_CONEXION);
+        return;
+      }
       if (cancelado) return;
       if (res.ok) {
         setSlots(res.slots);
@@ -100,7 +111,7 @@ export function GestionPanel({ token, reserva }: { token: string; reserva: Reser
     return (
       <div className="anim-entrada mt-6 rounded-2xl border border-success/30 bg-success-soft p-5 text-sm text-success-soft-foreground">
         <p className="font-semibold">Actualizamos la fecha de tu cita.</p>
-        <p className="mt-1">Recibirás un correo con el nuevo horario. Recarga la página para verlo.</p>
+        <p className="mt-1">Recibirás un correo con el nuevo horario.</p>
       </div>
     );
   }
@@ -122,38 +133,45 @@ export function GestionPanel({ token, reserva }: { token: string; reserva: Reser
     );
   }
 
-  const confirmarAsistencia = () => {
+  // Un fallo de red no debe tumbar la página (error boundary): se muestra
+  // como aviso y la clienta puede reintentar sin perder lo elegido.
+  const ejecutar = (
+    accion: () => Promise<{ ok: true } | { ok: false; error: string }>,
+    alTerminar: () => void,
+  ) => {
     startTransition(async () => {
-      const res = await confirmarMiCita(token, telefono);
-      if (res.ok) {
-        setHecho("confirmada");
-      } else {
-        setAviso({ tipo: "error", mensaje: res.error });
+      try {
+        const res = await accion();
+        if (res.ok) {
+          alTerminar();
+        } else {
+          setAviso({ tipo: "error", mensaje: res.error });
+        }
+      } catch {
+        setAviso({ tipo: "error", mensaje: MENSAJE_SIN_CONEXION });
       }
     });
   };
 
+  const confirmarAsistencia = () => {
+    ejecutar(() => confirmarMiCita(token, telefono), () => setHecho("confirmada"));
+  };
+
   const confirmarCancelacion = () => {
-    startTransition(async () => {
-      const res = await cancelarMiCita(token, telefono);
-      if (res.ok) {
-        setHecho("cancelada");
-      } else {
-        setAviso({ tipo: "error", mensaje: res.error });
-      }
-    });
+    ejecutar(() => cancelarMiCita(token, telefono), () => setHecho("cancelada"));
   };
 
   const confirmarReagenda = () => {
     if (!slotIso) return;
-    startTransition(async () => {
-      const res = await reagendarMiCita(token, slotIso, telefono);
-      if (res.ok) {
+    ejecutar(
+      () => reagendarMiCita(token, slotIso, telefono),
+      () => {
         setHecho("reagendada");
-      } else {
-        setAviso({ tipo: "error", mensaje: res.error });
-      }
-    });
+        // Refresca el encabezado del servidor con la nueva fecha; `hecho`
+        // (estado de cliente) sobrevive al refresh.
+        router.refresh();
+      },
+    );
   };
 
   return (

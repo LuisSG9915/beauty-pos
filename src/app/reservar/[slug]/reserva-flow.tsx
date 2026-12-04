@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldLabel, Input, Textarea } from "@/components/ui/field";
 import { TurnstileWidget } from "@/components/ui/turnstile-widget";
 import { formatCurrency, formatTime } from "@/lib/format";
+import { MENSAJE_SIN_CONEXION } from "@/lib/glosario";
 
 type Sucursal = {
   id: string;
@@ -84,6 +85,8 @@ export function ReservaFlow({
   const [slots, setSlots] = useState<string[] | null>(null);
   const [slotsError, setSlotsError] = useState<string | null>(null);
   const [resultado, setResultado] = useState<Resultado | null>(null);
+  // Cada envío fallido gasta el token de Turnstile: este contador pide uno nuevo.
+  const [enviosFallidos, setEnviosFallidos] = useState(0);
   const [pending, startTransition] = useTransition();
 
   const sucursal = useMemo(
@@ -129,13 +132,23 @@ export function ReservaFlow({
     if (!diaKey || !servicioId || !sucursal) return;
     let cancelado = false;
     startTransition(async () => {
-      const res = await obtenerSlotsReserva({
-        organizacionId: organizacion.id,
-        sucursalId: sucursal.id,
-        servicioId,
-        diaKey,
-        usuarioId: usuarioId || null,
-      });
+      // Sin try/catch, un fallo de red llegaría al error boundary y borraría
+      // todo el flujo; aquí se queda como aviso en el paso de horario.
+      let res: Awaited<ReturnType<typeof obtenerSlotsReserva>>;
+      try {
+        res = await obtenerSlotsReserva({
+          organizacionId: organizacion.id,
+          sucursalId: sucursal.id,
+          servicioId,
+          diaKey,
+          usuarioId: usuarioId || null,
+        });
+      } catch {
+        if (cancelado) return;
+        setSlots([]);
+        setSlotsError(MENSAJE_SIN_CONEXION);
+        return;
+      }
       if (cancelado) return;
       if (res.ok) {
         setSlots(res.slots);
@@ -155,18 +168,27 @@ export function ReservaFlow({
     const data = new FormData(event.currentTarget);
     const turnstileToken = (data.get("cf-turnstile-response") as string | null) || null;
     startTransition(async () => {
-      const res = await confirmarReserva({
-        organizacionId: organizacion.id,
-        sucursalId: sucursal.id,
-        servicioId,
-        fechaHora: slotIso,
-        usuarioId: usuarioId || null,
-        nombre: String(data.get("nombre") ?? ""),
-        telefono: String(data.get("telefono") ?? ""),
-        correo: String(data.get("correo") ?? ""),
-        notas: String(data.get("notas") ?? ""),
-        turnstileToken,
-      });
+      let res: Awaited<ReturnType<typeof confirmarReserva>>;
+      try {
+        res = await confirmarReserva({
+          organizacionId: organizacion.id,
+          sucursalId: sucursal.id,
+          servicioId,
+          fechaHora: slotIso,
+          usuarioId: usuarioId || null,
+          nombre: String(data.get("nombre") ?? ""),
+          telefono: String(data.get("telefono") ?? ""),
+          correo: String(data.get("correo") ?? ""),
+          notas: String(data.get("notas") ?? ""),
+          turnstileToken,
+        });
+      } catch {
+        // Los datos escritos se conservan: el formulario sigue montado.
+        setEnviosFallidos((n) => n + 1);
+        setResultado({ tipo: "error", mensaje: MENSAJE_SIN_CONEXION });
+        return;
+      }
+      if (!res.ok) setEnviosFallidos((n) => n + 1);
       setResultado(
         res.ok
           ? res.confirmada
@@ -447,7 +469,7 @@ export function ReservaFlow({
               <Textarea maxLength={2000} name="notas" rows={2} />
             </Field>
           </div>
-          <TurnstileWidget className="mt-4 flex justify-center" />
+          <TurnstileWidget className="mt-4 flex justify-center" reinicio={enviosFallidos} />
           {resultado?.tipo === "error" ? (
             <p className="mt-4 rounded-xl border border-destructive/30 bg-destructive-soft px-4 py-3 text-sm text-destructive-soft-foreground" role="alert">
               {resultado.mensaje}

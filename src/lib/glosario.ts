@@ -93,6 +93,14 @@ export const SUSCRIPCION_COPY = {
 } as const;
 
 /**
+ * Aviso cuando una acción no llegó al servidor (sin internet, señal débil o
+ * una versión nueva recién publicada). Lo ve la clienta en las páginas
+ * públicas, así que no menciona a la encargada.
+ */
+export const MENSAJE_SIN_CONEXION =
+  "No pudimos conectar. Revisa tu internet e intenta de nuevo; lo que escribiste sigue aquí.";
+
+/**
  * Heurística de presentación/copy para la UI: traduce el texto de un error
  * operativo a un mensaje llano que indica quién puede resolverlo en el salón.
  * Solo sirve para mostrar texto amable; NUNCA para lógica de negocio ni para

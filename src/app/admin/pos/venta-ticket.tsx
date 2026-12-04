@@ -249,7 +249,7 @@ function TicketLine({
                 </button>
                 <span
                   aria-live="polite"
-                  className="min-w-[1.2rem] text-center text-xs font-bold tabular-nums text-foreground"
+                  className="min-w-[1.2rem] text-center text-sm font-bold tabular-nums text-foreground"
                 >
                   {line.cantidad}
                 </span>
