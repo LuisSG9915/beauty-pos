@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -15,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldLabel, Input, Select } from "@/components/ui/field";
 import { getDatabase } from "@/db/client";
 import { getAdminContext, type AdminSearchParams } from "@/lib/admin-context";
+import { cargarPantallaPromociones } from "@/modules/catalogos/promociones-queries";
 import { requireAccessPermission } from "@/lib/auth/authorization";
 import { formatCurrency } from "@/lib/format";
 import { buildAdminHref, firstParam } from "@/lib/url-context";
@@ -41,90 +41,12 @@ export default async function PromotionsPage({ searchParams }: { searchParams: S
   const estado = firstParam(params.estado) ?? "";
   const editId = firstParam(params.edit);
 
-  const filtroBusqueda = query ? sql` and p.nombre ilike ${`%${query}%`}` : sql``;
-  const filtroTipo =
-    tipo === "porcentaje" || tipo === "monto" || tipo === "2x1" || tipo === "paquete"
-      ? sql` and p.tipo = ${tipo}`
-      : sql``;
-  const filtroEstado =
-    estado === "activo" ? sql` and p.activo = true` : estado === "oculto" ? sql` and p.activo = false` : sql``;
-
-  type PromocionJson = {
-    id: string;
-    clave: string;
-    nombre: string;
-    tipo: string;
-    valor: string;
-    aplica: string;
-    vigenciaDesde: string;
-    vigenciaHasta: string | null;
-    activo: boolean;
-    updatedAt: string;
-  };
-  type PromocionesSqlRow = {
-    promociones: PromocionJson[];
-    editing: {
-      id: string;
-      organizacionId: string;
-      clave: string;
-      nombre: string;
-      descripcion: string | null;
-      tipo: string;
-      valor: string;
-      aplica: string;
-      vigenciaDesde: string;
-      vigenciaHasta: string | null;
-      updatedAt: string;
-    } | null;
-  };
-
   // Listado + fila en edición en UNA sola consulta SQL (antes 2 rondas
   // secuenciales cuando venía `?edit=`). El contexto de suscripción corre en
   // la MISMA ronda vía React.cache.
-  const [suscripcion, { rows }] = await Promise.all([
+  const [suscripcion, datos] = await Promise.all([
     contextoSuscripcion(organizationId),
-    db.execute<PromocionesSqlRow>(sql`
-    select
-      coalesce((
-        select jsonb_agg(t) from (
-          select
-            p.id,
-            p.clave,
-            p.nombre,
-            p.tipo,
-            p.valor::text as valor,
-            p.aplica,
-            p.vigencia_desde::text as "vigenciaDesde",
-            p.vigencia_hasta::text as "vigenciaHasta",
-            p.activo,
-            to_char(p.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "updatedAt"
-          from promociones p
-          where p.organizacion_id = ${organizationId}${filtroBusqueda}${filtroTipo}${filtroEstado}
-          order by p.created_at desc
-          limit 100
-        ) t
-      ), '[]'::jsonb) as promociones,
-      ${editId
-        ? sql`(
-            select jsonb_build_object(
-              'id', p.id,
-              'organizacionId', p.organizacion_id,
-              'clave', p.clave,
-              'nombre', p.nombre,
-              'descripcion', p.descripcion,
-              'tipo', p.tipo,
-              'valor', p.valor::text,
-              'aplica', p.aplica,
-              'vigenciaDesde', p.vigencia_desde::text,
-              'vigenciaHasta', p.vigencia_hasta::text,
-              'updatedAt', to_char(p.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-            )
-            from promociones p
-            where p.id = ${editId} and p.organizacion_id = ${organizationId}
-            limit 1
-          ) as editing`
-        : sql`null as editing`}
-    `),
+    cargarPantallaPromociones(db, { organizationId, query, tipo, estado, editId }),
   ]);
 
   if (!suscripcion.capacidades.has("promociones")) {
@@ -137,7 +59,6 @@ export default async function PromotionsPage({ searchParams }: { searchParams: S
     );
   }
 
-  const datos = rows[0];
   const promotionRows = datos?.promociones ?? [];
   const editing = datos?.editing
     ? { ...datos.editing, updatedAt: new Date(datos.editing.updatedAt) }
