@@ -1,5 +1,7 @@
 # Notas del proyecto
 
+> **Nuevo en el código? Lee primero [`readme/MAPA-DEL-CODIGO.md`](readme/MAPA-DEL-CODIGO.md):** qué es una organización, cómo se resuelve el contexto de cada petición y dónde vive cada cosa.
+
 ## Plan maestro y ejecución con agentes (Argon / Antigravity)
 
 - **Fuente de verdad del trabajo:** `readme/README.md` (plan maestro v2). Ahí
