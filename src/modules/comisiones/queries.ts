@@ -108,3 +108,82 @@ export async function listarLiquidaciones(
     .orderBy(desc(liquidacionesComisiones.createdAt))
     .limit(50);
 }
+
+export type PendienteJson = Omit<ComisionPendienteRow, "fecha"> & { fecha: string };
+export type LiquidacionJson = Omit<LiquidacionRow, "createdAt"> & { createdAt: string };
+export type ComisionesSqlRow = {
+  medios: Array<{ id: string; nombre: string; categoria: string }>;
+  pendientes: PendienteJson[];
+  liquidaciones: LiquidacionJson[];
+};
+
+/**
+ * Medios de pago, comisiones pendientes del rango e historial de liquidaciones
+ * (últimas 50) en UNA sola consulta SQL.
+ */
+export async function cargarPantallaComisiones(
+  db: Db,
+  input: { organizacionId: string; sucursalId: string; iniciaAt: Date; terminaAt: Date },
+): Promise<ComisionesSqlRow | undefined> {
+  const { organizacionId, sucursalId, iniciaAt, terminaAt } = input;
+  const { rows } = await db.execute<ComisionesSqlRow>(sql`
+    select
+      coalesce((
+        select jsonb_agg(t) from (
+          select mp.id, mp.nombre, mp.categoria
+          from cat_medios_pago mp
+          where mp.organizacion_id = ${organizacionId} and mp.activo = true
+          order by mp.nombre asc
+        ) t
+      ), '[]'::jsonb) as medios,
+      coalesce((
+        select jsonb_agg(t) from (
+          select
+            dvc.id,
+            dvc.usuario_id as "usuarioId",
+            u.nombre as profesional,
+            s.nombre as servicio,
+            dvc.venta_id as "ventaId",
+            dvc.base::text as base,
+            dvc.monto::text as monto,
+            to_char(coalesce(v.cobrada_at, v.created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as fecha
+          from detalle_ventas_comisiones dvc
+          join ventas v on v.id = dvc.venta_id
+          join usuarios u on u.id = dvc.usuario_id
+          left join detalle_ventas_servicios dvs on dvs.id = dvc.detalle_venta_servicio_id
+          left join servicios s on s.id = dvs.servicio_id
+          where v.organizacion_id = ${organizacionId}
+            and v.sucursal_id = ${sucursalId}
+            and v.activo = true
+            and dvc.activo = true
+            and dvc.liquidacion_id is null
+            and coalesce(v.cobrada_at, v.created_at) >= ${iniciaAt}
+            and coalesce(v.cobrada_at, v.created_at) < ${terminaAt}
+          order by u.nombre asc, coalesce(v.cobrada_at, v.created_at) asc
+        ) t
+      ), '[]'::jsonb) as pendientes,
+      coalesce((
+        select jsonb_agg(t) from (
+          select
+            lc.id,
+            u.nombre as profesional,
+            lc.periodo_desde::text as "periodoDesde",
+            lc.periodo_hasta::text as "periodoHasta",
+            lc.total::text as total,
+            mp.nombre as medio,
+            lc.estado,
+            lc.notas,
+            lc.motivo_reversion as "motivoReversion",
+            to_char(lc.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "createdAt"
+          from liquidaciones_comisiones lc
+          join usuarios u on u.id = lc.usuario_id
+          join cat_medios_pago mp on mp.id = lc.medio_pago_id
+          where lc.organizacion_id = ${organizacionId}
+            and lc.sucursal_id = ${sucursalId}
+          order by lc.created_at desc
+          limit 50
+        ) t
+      ), '[]'::jsonb) as liquidaciones
+  `);
+  return rows[0];
+}

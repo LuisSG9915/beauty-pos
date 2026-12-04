@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import { notFound } from "next/navigation";
 
 import { AperturaCajaForm } from "@/app/admin/caja/apertura-caja-form";
@@ -15,6 +14,7 @@ import { getAdminContext, type AdminSearchParams } from "@/lib/admin-context";
 import { hasPermission, requireAccessPermission } from "@/lib/auth/authorization";
 import { formatCurrency, formatDate, formatTime, todayDateInput } from "@/lib/format";
 import { leerViewportPreference } from "@/lib/viewport-preference";
+import { cargarPantallaCaja } from "@/modules/caja/queries";
 import { dayBoundsUtc } from "@/modules/agenda";
 import { obtenerGananciaNetaPeriodo } from "@/modules/reportes/queries";
 
@@ -35,156 +35,13 @@ export default async function CajaPage({ searchParams }: { searchParams: SearchP
 
   const db = getDatabase();
 
-  // Una sola ronda SQL para toda la pantalla: antes eran 9 consultas en dos
-  // Promise.all (~4 conexiones frías + RTs). El CTE `corte_abierto` evita
-  // repetir el subselect del turno vigente; el historial lleva sus detalles
-  // y totales anidados en jsonb por corte.
-  // En corte abierto solo contamos ventas: mostrar importes rompería el cierre
-  // ciego. Los movimientos del turno se listan (el cajero los registró) sin
-  // sumarlos al esperado visible — el esperado solo se revela al confirmar.
-  type CajaRow = {
-    exigirCorteParaCobrar: boolean | null;
-    corteAbierto: {
-      id: string;
-      fondoInicial: string;
-      createdAt: string;
-      notas: string | null;
-    } | null;
-    medios: Array<{ id: string; nombre: string; categoria: string }>;
-    historial: Array<{
-      id: string;
-      fondoInicial: string;
-      createdAt: string;
-      cerradoAt: string | null;
-      notas: string | null;
-      abiertoPor: string | null;
-      detalles: Array<{
-        medioNombre: string;
-        esperado: string;
-        contado: string;
-        diferencia: string;
-      }>;
-      ventasCount: number;
-      ventasTotal: string;
-      propinas: string;
-      comisionesTotal: string;
-    }>;
-    ventasDelCorte: number;
-    movimientosTurno: Array<{
-      id: string;
-      tipo: string;
-      monto: string;
-      notas: string | null;
-      createdAt: string;
-      medioNombre: string;
-      usuarioNombre: string;
-    }>;
-  };
   const hoyKey = todayDateInput(timeZone);
   const boundsHoy = dayBoundsUtc(hoyKey, timeZone);
   const desdeHoy = boundsHoy?.iniciaAt ?? new Date();
   const hastaHoy = boundsHoy?.terminaAt ?? new Date();
 
-  const [result, gananciaHoy] = await Promise.all([
-    db.execute<CajaRow>(sql`
-    with corte_abierto as materialized (
-      select cc.id, cc.fondo_inicial, cc.created_at, cc.notas
-        from cortes_caja cc
-       where cc.sucursal_id = ${branch.id}
-         and cc.estado = 'abierto'
-         and cc.activo
-       limit 1
-    ),
-    -- Materializa los 10 cortes recientes ANTES de los agregados: sin esto,
-    -- Cockroach evalúa los subselects de ventas sobre todo el historial de
-    -- cortes de la sucursal y aplica el top-k al final.
-    ultimos_cortes as materialized (
-      select cc.id, cc.fondo_inicial, cc.created_at, cc.cerrado_at, cc.notas,
-             u.nombre as abierto_por
-        from cortes_caja cc
-        left join usuarios u on cc.usuario_id = u.id
-       where cc.sucursal_id = ${branch.id}
-         and cc.estado = 'cerrado'
-         and cc.activo
-       order by cc.cerrado_at desc
-       limit 10
-    )
-    select
-      (select s.exigir_corte_para_cobrar from sucursales s
-        where s.id = ${branch.id}) as "exigirCorteParaCobrar",
-      (select jsonb_build_object(
-          'id', ca.id,
-          'fondoInicial', ca.fondo_inicial::text,
-          'createdAt', to_char(ca.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-          'notas', ca.notas)
-        from corte_abierto ca) as "corteAbierto",
-      coalesce((
-        select jsonb_agg(jsonb_build_object('id', mp.id, 'nombre', mp.nombre, 'categoria', mp.categoria)
-          order by mp.nombre)
-          from cat_medios_pago mp
-         where mp.organizacion_id = ${organization.id} and mp.activo
-      ), '[]'::jsonb) as medios,
-      coalesce((
-        select jsonb_agg(t) from (
-          select
-            uc.id,
-            uc.fondo_inicial::text as "fondoInicial",
-            to_char(uc.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "createdAt",
-            case when uc.cerrado_at is null then null
-                 else to_char(uc.cerrado_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') end as "cerradoAt",
-            uc.notas,
-            uc.abierto_por as "abiertoPor",
-            coalesce((
-              select jsonb_agg(jsonb_build_object(
-                  'medioNombre', mp.nombre,
-                  'esperado', dc.esperado::text,
-                  'contado', dc.contado::text,
-                  'diferencia', dc.diferencia::text))
-                from detalle_cortes dc
-                join cat_medios_pago mp on dc.medio_pago_id = mp.id
-               where dc.corte_id = uc.id
-            ), '[]'::jsonb) as detalles,
-            agg."ventasCount",
-            agg."ventasTotal",
-            agg.propinas,
-            (select coalesce(sum(dvc.monto), 0)::text
-               from detalle_ventas_comisiones dvc
-               join ventas v on dvc.venta_id = v.id
-              where v.corte_id = uc.id and dvc.activo) as "comisionesTotal"
-          from ultimos_cortes uc
-          -- Una sola pasada por ventas por corte: antes eran 3 subselects
-          -- correlacionados que el optimizador encadenaba como 3 lookup joins.
-          cross join lateral (
-            select count(*)::int as "ventasCount",
-                   coalesce(sum(v.total), 0)::text as "ventasTotal",
-                   coalesce(sum(v.propina), 0)::text as propinas
-              from ventas v
-             where v.corte_id = uc.id and v.estado = 'completada' and v.activo
-          ) agg
-          order by uc.cerrado_at desc
-        ) t
-      ), '[]'::jsonb) as historial,
-      coalesce((
-        select count(*)::int from ventas v
-         where v.corte_id = (select id from corte_abierto)
-           and v.estado = 'completada' and v.activo
-      ), 0) as "ventasDelCorte",
-      coalesce((
-        select jsonb_agg(jsonb_build_object(
-            'id', mc.id,
-            'tipo', mc.tipo,
-            'monto', mc.monto::text,
-            'notas', mc.notas,
-            'createdAt', to_char(mc.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-            'medioNombre', mp.nombre,
-            'usuarioNombre', u.nombre)
-          order by mc.created_at desc)
-          from movimientos_caja mc
-          join cat_medios_pago mp on mc.medio_pago_id = mp.id
-          join usuarios u on mc.usuario_id = u.id
-         where mc.corte_id = (select id from corte_abierto)
-      ), '[]'::jsonb) as "movimientosTurno"
-  `),
+  const [data, gananciaHoy] = await Promise.all([
+    cargarPantallaCaja(db, { organizacionId: organization.id, sucursalId: branch.id }),
     puedeFinancieros
       ? obtenerGananciaNetaPeriodo({
           organizacionId: organization.id,
@@ -195,7 +52,6 @@ export default async function CajaPage({ searchParams }: { searchParams: SearchP
       : Promise.resolve(null),
   ]);
 
-  const data = result.rows[0];
   const sucursalRow = { exigirCorteParaCobrar: data?.exigirCorteParaCobrar ?? false };
   const corteAbierto = data?.corteAbierto ?? null;
   const medios = data?.medios ?? [];
